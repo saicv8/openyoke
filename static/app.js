@@ -166,18 +166,33 @@ function modelLabel(model) {
 }
 
 // --- Minimal, self-contained markdown renderer ------------------------------
-// No bundler/CDN here, so this is hand-rolled. It ESCAPES all HTML first, then
-// applies markdown, so model output can never inject markup.
+// No bundler/CDN here, so this is hand-rolled. Model output is untrusted — web
+// search feeds it arbitrary pages — and this webview can call the backend (and
+// so read the API keys), so it must never inject markup. Everything is ESCAPED
+// first, quotes included because a link URL lands inside an attribute; then
+// markdown is applied, and only links with a web or mail scheme are emitted.
 
 function escapeHtml(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
+
+/// Schemes a rendered link may use. Anything else — `javascript:`, `data:`, or
+/// a relative path that would navigate the app's own window — stays as the
+/// literal markdown text rather than becoming a link.
+const SAFE_LINK_SCHEME = /^(?:https?|mailto):/i;
 
 function renderInline(text) {
   return text
     .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, url) =>
-      `<a href="${url}" target="_blank" rel="noopener noreferrer">${t}</a>`)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, t, url) =>
+      SAFE_LINK_SCHEME.test(url)
+        ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${t}</a>`
+        : match)
     .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
 }
