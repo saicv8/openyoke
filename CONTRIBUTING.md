@@ -112,6 +112,29 @@ cd src-tauri
 cargo test
 ```
 
+### Content-Security-Policy
+
+The webview runs under a strict CSP (`app.security.csp` in
+`src-tauri/tauri.conf.json`), so a rendering bug can't turn model output into
+running script. Scripts, styles and images load only from files in `static/`.
+Inline `<script>`/`<style>`, `on…=` handler attributes, `style=` attributes and
+`javascript:` URLs are all blocked. Set styles through the DOM
+(`el.style.left = …`, `classList`), wire events with `addEventListener`, and
+make network calls from Rust: `connect-src` allows only Tauri IPC.
+
+`npx tauri dev` serves `static/` from the CLI's own dev server, which does
+**not** apply the CSP. If you touch markup, check it in a real build and watch
+the console (right-click → Inspect Element):
+
+```bash
+npx tauri build --debug --no-bundle
+./src-tauri/target/debug/openyoke
+```
+
+On macOS, WebKit reports one `style-src-attr` violation per `<select>`. That's
+WebKit styling its own control. It renders identically, so it's no reason to
+loosen the policy.
+
 ## Project layout
 
 - `static/` — the web UI (vanilla HTML/CSS/JS, no bundler).
