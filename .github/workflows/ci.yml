@@ -1,0 +1,88 @@
+# .github/workflows/ci.yml
+#
+# Builds and tests OpenYoke on the three desktop platforms it ships for.
+#
+#   1. `cargo test`: the Rust backend's unit tests.
+#   2. `tauri build --debug --no-bundle`: a release-shaped build (the
+#      `custom-protocol` feature, which is how the app serves `static/`).
+#      This step is what catches a broken `src-tauri/tauri.conf.json`,
+#      e.g. its Content-Security-Policy, because Tauri parses the config and
+#      hashes the frontend assets at compile time.
+#
+# Third-party actions are pinned to full commit SHAs, with the release
+# alongside in a comment, so a moved tag can't change what runs here.
+#
+# MAINTAINER SETUP: to make this block merges, add the three
+# "build & test (…)" checks to the required status checks on `main`, next to
+# `issue-first` (see pr-process.yml).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-test:
+    name: build & test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Tauri 2's Debian/Ubuntu prerequisites:
+      # https://v2.tauri.app/start/prerequisites/#linux
+      # curl, wget and file are already on the runner image.
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
+        with:
+          toolchain: stable
+
+      # Only `main` writes the cache. PRs restore it, so the repo's cache quota
+      # isn't spent on one-off branches.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: tauri build (debug, no bundle)
+        run: npx tauri build --debug --no-bundle
