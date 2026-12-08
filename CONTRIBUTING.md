@@ -135,6 +135,21 @@ On macOS, WebKit reports one `style-src-attr` violation per `<select>`. That's
 WebKit styling its own control. It renders identically, so it's no reason to
 loosen the policy.
 
+### Third-party libraries and fonts
+
+The CSP rules out CDNs, so third-party code ships as files in `static/vendor/`
+and fonts in `static/fonts/`. Both folders, and `THIRD_PARTY_NOTICES.md`, are
+written by `scripts/vendor.mjs` from the exact versions pinned in
+`package.json`. Never edit them by hand. To add or update a library:
+
+1. Pin its exact version in `devDependencies` (`npm install --save-dev --save-exact name@x.y.z`).
+2. Add or adjust its entry in `PACKAGES` in `scripts/vendor.mjs`.
+3. Run `npm run vendor` and commit everything that changed.
+
+CI re-runs the script after `npm ci` and fails if the result differs from what's
+committed. Prefer a package's self-contained ES-module build, and check that it
+doesn't use `eval` or `new Function`: `script-src 'self'` blocks both.
+
 ## Project layout
 
 - `static/` — the web UI (vanilla HTML/CSS/JS, no bundler).
@@ -144,6 +159,8 @@ loosen the policy.
   - `storage.rs` — the user's data folder.
   - `catalog.rs` — the model library.
   - `main.rs` — Tauri commands and persistence.
+- `scripts/vendor.mjs` — copies pinned third-party code into `static/vendor/` and fonts into
+  `static/fonts/` (see [Third-party libraries and fonts](#third-party-libraries-and-fonts)).
 
 ## 🙋 Want to contribute?
 

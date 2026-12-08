@@ -2,8 +2,10 @@
 #
 # Builds and tests OpenYoke on the three desktop platforms it ships for.
 #
-#   1. `cargo test`: the Rust backend's unit tests.
-#   2. `tauri build --debug --no-bundle`: a release-shaped build (the
+#   1. Vendored files: `npm run vendor` must reproduce static/vendor/,
+#      static/fonts/ and THIRD_PARTY_NOTICES.md exactly.
+#   2. `cargo test`: the Rust backend's unit tests.
+#   3. `tauri build --debug --no-bundle`: a release-shaped build (the
 #      `custom-protocol` feature, which is how the app serves `static/`).
 #      This step is what catches a broken `src-tauri/tauri.conf.json`,
 #      e.g. its Content-Security-Policy, because Tauri parses the config and
@@ -79,6 +81,20 @@ jobs:
 
       - name: Install npm dependencies
         run: npm ci
+
+      # static/vendor/, static/fonts/ and THIRD_PARTY_NOTICES.md must be exactly
+      # what scripts/vendor.mjs makes from package-lock.json. git status, not
+      # git diff, so a file the script adds or removes counts too.
+      - name: Vendored files match package-lock.json
+        shell: bash
+        run: |
+          npm run vendor
+          drift="$(git status --porcelain -- static/vendor static/fonts THIRD_PARTY_NOTICES.md)"
+          if [ -n "$drift" ]; then
+            echo "$drift"
+            echo "::error::Vendored files differ from package-lock.json. Run 'npm ci && npm run vendor' and commit the result."
+            exit 1
+          fi
 
       - name: cargo test
         working-directory: src-tauri

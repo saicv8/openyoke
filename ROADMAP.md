@@ -63,7 +63,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 
 - 📋 Split `static/app.js` into native ES modules under `static/js/` (state, api, graph, transcript, composer, markdown, conversations, settings, models, dialogs).
 - 📋 DOM-free JS unit tests with `node --test`, run in CI.
-- 📋 A pinned vendor pipeline (`scripts/vendor.mjs` → `static/vendor/`, checked in CI) and `THIRD_PARTY_NOTICES.md`.
+- ✅ A pinned vendor pipeline (`scripts/vendor.mjs` → `static/vendor/`, checked in CI) and `THIRD_PARTY_NOTICES.md`.
 
 ### Epic: Storage v2
 **Outcome:** a versioned, typed storage format that a 1,000-node conversation doesn't slow down — migrated without losing a single node.
