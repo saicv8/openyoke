@@ -79,6 +79,8 @@ body:
         - Storage / export
         - Settings
         - UI / theme / shortcuts
+        - Attachments / projects / knowledge files
+        - Tools / MCP
         - Packaging / install / CI
         - Docs
         - Not sure
