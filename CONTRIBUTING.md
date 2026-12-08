@@ -137,7 +137,8 @@ loosen the policy.
 
 ## Project layout
 
-- `static/` — the web UI (vanilla HTML/CSS/JS, no bundler).
+- `static/` — the web UI (vanilla HTML/CSS/JS, no bundler). `js/main.js` is the entry
+  module; each file in `static/js/` owns one part of the page.
 - `src-tauri/src/` — the Rust backend:
   - `tree.rs` — pure branching-tree logic + the context-isolation walk (well covered by tests).
   - `ollama.rs` — the single seam to the Ollama API.

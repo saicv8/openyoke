@@ -1,0 +1,26 @@
+// State shared between modules. A module can't reassign a `let` it imports, so
+// everything more than one module writes lives on this object. State that only
+// one module touches stays private to that module.
+export const state = {
+  // --- Conversations ---
+  currentConversationId: null,
+  conversationsCache: [],
+
+  // --- Settings and models ---
+  savedDefaultModel: '',
+  // Set when the saved model is missing at load; surfaced after boot finishes.
+  modelWarning: '',
+  webSearchOn: true, // web search on by default
+
+  // --- The open conversation's graph ---
+  nodeIndex: new Map(), // id -> node object (active conversation only)
+  selectedNodeId: null, // null = virtual root (new thread)
+  generating: false,
+  // Where the next unconnected root should land, set when a new thread is started
+  // by double-clicking empty canvas so the root appears where the user clicked.
+  // Null means "lay it out automatically" (the + New thread button's behaviour).
+  newRootPos: null,
+  // The placeholder node shown while an answer streams in (see PENDING_ID in
+  // graph.js). Null when nothing is generating.
+  pendingNode: null,
+};
