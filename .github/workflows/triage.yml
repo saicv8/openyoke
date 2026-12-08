@@ -42,6 +42,8 @@ jobs:
               "Storage / export": "area: storage",
               "Settings": "area: settings",
               "UI / theme / shortcuts": "area: ui",
+              "Attachments / projects / knowledge files": "area: files",
+              "Tools / MCP": "area: tools",
               "Packaging / install / CI": "area: packaging",
               "Docs": "area: docs",
             };

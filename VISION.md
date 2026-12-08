@@ -12,7 +12,7 @@ OpenYoke is the thinking space for local AI: a private, local-first desktop app 
 ## Principles (these decide our tradeoffs)
 1. **Local-first by default.** Nothing leaves the machine unless the user opts in. Cloud keys and web search are opt-in, never on by default in a privacy mode.
 2. **Bring your own key, and know what that costs you.** Cloud models are used through the user's own API key, held locally and sent only to that provider — we are never a middleman and never proxy traffic through our own servers. The tradeoff is stated plainly rather than buried: when you pick a cloud model, that conversation's prompt and context are transferred to that provider and are subject to *their* terms and retention, not ours. Local models stay local; the UI makes it obvious which one you're talking to before you send.
-3. **The graph is the product.** Features must strengthen branching, context isolation, and navigation. A better linear chat box is not our goal.
+3. **The graph is the product.** Features must strengthen branching, context isolation, and navigation. A great chat view is how you read one path through the graph — never a replacement for it: everything we add to chat (attachments, artifacts, tools) lives on nodes and respects branches.
 4. **Context isolation is a guarantee, not a UI trick.** Enforced in the Rust
    backend and covered by tests.
 5. **Native and light.** Tauri 2 + Rust. No Electron, no bundled Chromium,
@@ -22,7 +22,7 @@ OpenYoke is the thinking space for local AI: a private, local-first desktop app 
 ## Non-goals (for now)
 - Multi-user server deployments / hosted SaaS.
 - Reselling model access. We will not proxy cloud calls, resell credits, or issue our own keys — it's your key, your account, your bill.
-- Being a general agent framework or workflow automation tool.
+- Being a general agent framework or workflow automation tool. Tool use inside a conversation — a model calling MCP tools, each call approved by you — is in scope; autonomous background agents, schedulers and workflow builders are not.
 - Training or fine-tuning models.
 - Mobile apps.
 

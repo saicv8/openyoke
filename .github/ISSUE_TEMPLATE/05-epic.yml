@@ -31,6 +31,8 @@ body:
         - Storage / export
         - Settings
         - UI / theme / shortcuts
+        - Attachments / projects / knowledge files
+        - Tools / MCP
         - Packaging / install / CI
         - Docs
     validations: { required: true }
@@ -52,4 +54,4 @@ body:
     id: milestone
     attributes:
       label: Target milestone
-      placeholder: "v0.2.0 — Graph you can live in"
+      placeholder: "v0.2.0 — A chat you can live in, a graph you can see"
