@@ -23,7 +23,7 @@
 
   --sidebar-w: 260px;
   /* Transcript/canvas split. The panel may take everything the canvas doesn't
-     need, so on any normal window it goes well past half. Mirrored in app.js. */
+     need, so on any normal window it goes well past half. Mirrored in js/transcript.js. */
   --panel-min: 280px;
   --graph-min: 320px;
   --resizer-w: 6px;
@@ -587,7 +587,7 @@ button.danger-solid:hover {
    The panel's width is whatever the user dragged it to, bounded here rather
    than only in JS: clamping against the row's own width means the canvas keeps
    --graph-min even when the sidebar opens underneath an already-wide panel.
-   app.js mirrors these three values so the drag stops in the same place. */
+   js/transcript.js mirrors these three values so the drag stops in the same place. */
 .graph-view {
   display: grid;
   grid-template-columns:
