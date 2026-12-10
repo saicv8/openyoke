@@ -2,6 +2,7 @@
   "name": "openyoke",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "A private, local-first desktop app for chatting with open-source AI models — with branching conversations you explore as a visual graph. An Ollama GUI and offline ChatGPT alternative.",
   "license": "MIT",
   "keywords": [
@@ -22,6 +23,7 @@
   ],
   "scripts": {
     "tauri": "tauri",
+    "test": "node --test \"tests/js/**/*.test.js\"",
     "vendor": "node scripts/vendor.mjs"
   },
   "devDependencies": {

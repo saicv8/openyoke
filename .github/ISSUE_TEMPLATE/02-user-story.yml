@@ -93,7 +93,7 @@ body:
         a maintainer will fill it in during triage.
       placeholder: |
         - Add a new `#[tauri::command]` in `src-tauri/src/main.rs`, register it in the invoke_handler
-        - Wire the frontend button in `static/app.js` with `invoke('your_command', …)`
+        - Wire the frontend button in its module under `static/js/` with `invoke('your_command', …)`
         - Watch out: must not break context isolation between sibling branches
 
   - type: dropdown
