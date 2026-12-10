@@ -62,7 +62,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 *Principle 5 — native and light.* · `area: ui` · [#22](https://github.com/saicv8/OpenYoke/issues/22)
 
 - ✅ Split `static/app.js` into native ES modules under `static/js/`.
-- 📋 DOM-free JS unit tests with `node --test`, run in CI.
+- ✅ DOM-free JS unit tests with `node --test`, run in CI.
 - 📋 A pinned vendor pipeline (`scripts/vendor.mjs` → `static/vendor/`, checked in CI) and `THIRD_PARTY_NOTICES.md`.
 
 ### Epic: Storage v2

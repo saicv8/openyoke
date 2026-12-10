@@ -2,8 +2,10 @@
 #
 # Builds and tests OpenYoke on the three desktop platforms it ships for.
 #
-#   1. `cargo test`: the Rust backend's unit tests.
-#   2. `tauri build --debug --no-bundle`: a release-shaped build (the
+#   1. `npm test`: unit tests for the DOM-free frontend modules
+#      (`tests/js/`, run with `node --test`).
+#   2. `cargo test`: the Rust backend's unit tests.
+#   3. `tauri build --debug --no-bundle`: a release-shaped build (the
 #      `custom-protocol` feature, which is how the app serves `static/`).
 #      This step is what catches a broken `src-tauri/tauri.conf.json`,
 #      e.g. its Content-Security-Policy, because Tauri parses the config and
@@ -79,6 +81,9 @@ jobs:
 
       - name: Install npm dependencies
         run: npm ci
+
+      - name: JS unit tests
+        run: npm test
 
       - name: cargo test
         working-directory: src-tauri
