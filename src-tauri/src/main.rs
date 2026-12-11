@@ -4,6 +4,7 @@
 mod anthropic;
 mod catalog;
 mod google;
+mod migrate;
 mod model;
 mod ollama;
 mod openai;
@@ -14,7 +15,7 @@ mod store;
 mod tree;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -144,9 +145,24 @@ fn lock(write_lock: &WriteLock) -> Result<std::sync::MutexGuard<'_, ()>, String>
 
 // --- Storage-location commands (usable before storage is configured) --------
 
+/// Check the storage folder, and upgrade a version 1 folder on the way: this
+/// runs before anything else reads the folder. An upgrade that can't finish
+/// marks the folder unusable, with the reason, and changes nothing in it.
 #[tauri::command]
-fn get_storage_status(app: AppHandle) -> Result<StorageStatus, String> {
-    storage::status(&app)
+fn get_storage_status(app: AppHandle, write_lock: State<'_, WriteLock>) -> Result<StorageStatus, String> {
+    let mut status = storage::status(&app)?;
+    if status.valid {
+        let _guard = lock(&write_lock)?;
+        match migrate::run(Path::new(&status.path)) {
+            Ok(Some(report)) => status.notice = report.notice(),
+            Ok(None) => {}
+            Err(message) => {
+                status.valid = false;
+                status.message = message;
+            }
+        }
+    }
+    Ok(status)
 }
 
 #[tauri::command]
