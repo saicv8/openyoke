@@ -66,7 +66,7 @@ export async function fetchModels() {
       state.modelWarning = `"${desired}" is no longer available — switched to ${modelSelect.value}.`;
       statusDiv.textContent = state.modelWarning;
       state.savedDefaultModel = modelSelect.value;
-      invoke('set_default_model', { model: modelSelect.value }).catch(() => {});
+      invoke('patch_settings', { patch: { default_model: modelSelect.value } }).catch(() => {});
     } else {
       statusDiv.textContent = `Loaded ${total} models across ${providers} provider(s).`;
     }

@@ -42,11 +42,11 @@ function bubble(text, role) {
 
 /// Shown under an answer that stopped early, so a half-written reply can't be
 /// mistaken for a complete one. Null for the normal case.
-function truncationNote(reason) {
-  if (!reason) return null;
+function truncationNote(status) {
+  if (status?.kind !== 'truncated') return null;
   const note = document.createElement('div');
   note.className = 'msg-truncated';
-  note.textContent = `This answer is incomplete — ${reason}.`;
+  note.textContent = `This answer is incomplete — ${status.reason}.`;
   return note;
 }
 
@@ -123,7 +123,7 @@ export function renderPanel(scroll = 'question') {
       if (!n.answer) answer.textContent = '…';
     }
     transcript.appendChild(answer);
-    const note = truncationNote(n.truncated);
+    const note = truncationNote(n.status);
     if (note) transcript.appendChild(note);
     // Caption each answer with the model that produced it — a thread can mix
     // models turn to turn, so this isn't derivable from the active picker.
