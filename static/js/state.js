@@ -4,7 +4,9 @@
 export const state = {
   // --- Conversations ---
   currentConversationId: null,
-  conversationsCache: [],
+  // Every conversation's metadata, for the sidebar. Nodes are not kept here:
+  // only the open conversation's are loaded, into nodeIndex below.
+  conversations: [],
 
   // --- Settings and models ---
   savedDefaultModel: '',

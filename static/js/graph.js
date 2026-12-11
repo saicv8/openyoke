@@ -314,7 +314,7 @@ function onWindowMouseUp() {
         x: node.x,
         y: node.y,
       }).catch((error) => {
-        node.x = prev.x; // the node object belongs to its own conversation's cache
+        node.x = prev.x; // put the loaded node back where the file still has it
         node.y = prev.y;
         // Only touch the canvas if that conversation is still the one on screen.
         if (convId === state.currentConversationId) {

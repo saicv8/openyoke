@@ -165,9 +165,12 @@ doesn't use `eval` or `new Function`: `script-src 'self'` blocks both.
 - `src-tauri/src/` — the Rust backend:
   - `tree.rs` — pure branching-tree logic + the context-isolation walk (well covered by tests).
   - `ollama.rs` — the single seam to the Ollama API.
+  - `model.rs` — the typed conversation and node format on disk (camelCase JSON; every
+    new field needs `#[serde(default)]` so older files still load).
+  - `store.rs` — one file per conversation plus a rebuildable `index.json`.
   - `storage.rs` — the user's data folder.
   - `catalog.rs` — the model library.
-  - `main.rs` — Tauri commands and persistence.
+  - `main.rs` — Tauri commands.
 - `scripts/vendor.mjs` — copies pinned third-party code into `static/vendor/` and fonts into
   `static/fonts/` (see [Third-party libraries and fonts](#third-party-libraries-and-fonts)).
 
