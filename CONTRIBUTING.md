@@ -168,6 +168,9 @@ doesn't use `eval` or `new Function`: `script-src 'self'` blocks both.
   - `model.rs` — the typed conversation and node format on disk (camelCase JSON; every
     new field needs `#[serde(default)]` so older files still load).
   - `store.rs` — one file per conversation plus a rebuildable `index.json`.
+  - `migrate.rs` — the one-time upgrade from the old single `conversations.json`. To check
+    it against a real file without touching it:
+    `OPENYOKE_V1_FILE=/path/to/conversations.json cargo test -- --ignored real_v1_file`.
   - `storage.rs` — the user's data folder.
   - `catalog.rs` — the model library.
   - `main.rs` — Tauri commands.

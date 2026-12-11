@@ -27,10 +27,9 @@ use serde::{Deserialize, Serialize};
 use crate::model::{Conversation, ConversationMeta, TitleSource, FORMAT_VERSION};
 use crate::storage::write_atomic;
 
-/// The version 1 file. Converting it is #28; until then this build leaves it
-/// alone rather than starting an empty store next to it.
-const V1_FILE: &str = "conversations.json";
-const INDEX_FILE: &str = "index.json";
+/// The version 1 file. `migrate.rs` converts it when the folder is opened.
+pub const V1_FILE: &str = "conversations.json";
+pub const INDEX_FILE: &str = "index.json";
 const CONVERSATIONS_DIR: &str = "conversations";
 
 #[derive(Serialize, Deserialize, Default)]
@@ -64,14 +63,23 @@ pub struct Store {
 impl Store {
     /// Open the store in the user's storage folder, creating the
     /// `conversations/` folder if this is a fresh one.
+    ///
+    /// A folder whose version 1 file hasn't been converted yet is refused, so
+    /// nothing starts an empty store next to it. The conversion runs when the
+    /// app checks the folder at startup (`get_storage_status`).
     pub fn open(root: &Path) -> Result<Store, String> {
-        if root.join(V1_FILE).exists() && !root.join(INDEX_FILE).exists() {
+        if needs_migration(root) {
             return Err(format!(
-                "This storage folder still has its conversations in the old single-file format \
-                 ({V1_FILE}), and this build of OpenYoke can't convert it yet. Nothing has been \
-                 changed. Choose another folder, or use a build that includes the migration (#28)."
+                "This storage folder's {V1_FILE} is from an older version of OpenYoke and hasn't \
+                 been converted yet, so it was left alone. Restart OpenYoke to convert it."
             ));
         }
+        Store::open_unchecked(root)
+    }
+
+    /// [`Store::open`] without the version 1 check, for the migration that
+    /// clears it.
+    pub fn open_unchecked(root: &Path) -> Result<Store, String> {
         fs::create_dir_all(root.join(CONVERSATIONS_DIR)).map_err(|e| e.to_string())?;
         Ok(Store { root: root.to_path_buf() })
     }
@@ -127,7 +135,7 @@ impl Store {
         }
     }
 
-    fn write_index(&self, mut conversations: Vec<ConversationMeta>) -> Result<(), String> {
+    pub fn write_index(&self, mut conversations: Vec<ConversationMeta>) -> Result<(), String> {
         conversations.sort_by_key(|meta| meta.id);
         let index = Index { version: FORMAT_VERSION, conversations };
         let body = serde_json::to_string_pretty(&index).map_err(|e| e.to_string())?;
@@ -190,14 +198,23 @@ impl Store {
         Ok(conversation)
     }
 
+    pub fn exists(&self, id: u64) -> bool {
+        self.conversation_path(id).exists()
+    }
+
+    /// Write a conversation's file and nothing else.
+    pub fn write_file(&self, conversation: &mut Conversation) -> Result<(), String> {
+        conversation.version = FORMAT_VERSION;
+        conversation.normalize();
+        let body = serde_json::to_string_pretty(conversation).map_err(|e| e.to_string())?;
+        write_atomic(&self.conversation_path(conversation.meta.id), &body)
+    }
+
     /// Write a conversation, then bring its index entry up to date. The file
     /// goes first: if the index write is lost, the next listing notices and
     /// rebuilds it from the files.
     pub fn save(&self, conversation: &mut Conversation) -> Result<(), String> {
-        conversation.version = FORMAT_VERSION;
-        conversation.normalize();
-        let body = serde_json::to_string_pretty(conversation).map_err(|e| e.to_string())?;
-        write_atomic(&self.conversation_path(conversation.meta.id), &body)?;
+        self.write_file(conversation)?;
 
         match self.read_index() {
             Some(index) => {
@@ -247,20 +264,27 @@ impl Store {
     }
 }
 
+/// True while the folder holds a version 1 file and no index: the state the
+/// migration starts from. Once the index exists the folder is version 2, and a
+/// `conversations.json` beside it (a backup restored by hand, say) is ignored.
+pub fn needs_migration(root: &Path) -> bool {
+    root.join(V1_FILE).exists() && !root.join(INDEX_FILE).exists()
+}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::Node;
+pub mod test_support {
+    use std::fs;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A fresh, empty folder under the system temp dir, removed on drop.
-    struct TempDir(PathBuf);
+    pub struct TempDir(pub PathBuf);
 
     impl TempDir {
-        fn new() -> Self {
+        pub fn new() -> Self {
             static COUNTER: AtomicUsize = AtomicUsize::new(0);
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("openyoke-store-test-{}-{n}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("openyoke-test-{}-{n}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             TempDir(path)
@@ -272,6 +296,13 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::TempDir;
+    use super::*;
+    use crate::model::Node;
 
     fn store() -> (TempDir, Store) {
         let dir = TempDir::new();
@@ -443,7 +474,7 @@ mod tests {
         fs::write(dir.0.join("conversations.json"), v1).unwrap();
 
         let error = Store::open(&dir.0).err().unwrap();
-        assert!(error.contains("old single-file format"), "{error}");
+        assert!(error.contains("hasn't been converted yet"), "{error}");
         assert_eq!(fs::read_to_string(dir.0.join("conversations.json")).unwrap(), v1);
         assert!(!dir.0.join("conversations").exists());
         assert!(!dir.0.join("index.json").exists());

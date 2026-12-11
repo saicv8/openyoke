@@ -8,6 +8,9 @@ export const state = {
   // only the open conversation's are loaded, into nodeIndex below.
   conversations: [],
 
+  // Said once after boot, e.g. that an old storage folder was upgraded.
+  storageNotice: '',
+
   // --- Settings and models ---
   savedDefaultModel: '',
   // Set when the saved model is missing at load; surfaced after boot finishes.
