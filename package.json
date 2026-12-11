@@ -23,10 +23,17 @@
   ],
   "scripts": {
     "tauri": "tauri",
-    "test": "node --test \"tests/js/**/*.test.js\""
+    "test": "node --test \"tests/js/**/*.test.js\"",
+    "vendor": "node scripts/vendor.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.0.0"
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/source-serif-4": "5.3.2",
+    "@highlightjs/cdn-assets": "11.12.0",
+    "@tauri-apps/cli": "^2.0.0",
+    "dompurify": "3.5.1",
+    "markdown-it": "15.0.3",
+    "temml": "0.14.0"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1"
