@@ -3,7 +3,6 @@
 import { Channel, invoke } from './api.js';
 import {
   createConversation,
-  patchNode,
   pruneNodes,
   renderConversationList,
   syncConversation,
@@ -81,7 +80,7 @@ async function askNext(question) {
     // saved node carries the same reason for later.
     if (chunk.error) {
       statusDiv.textContent = `Reply cut off — ${chunk.error}.`;
-      if (state.pendingNode) state.pendingNode.truncated = chunk.error;
+      if (state.pendingNode) state.pendingNode.status = { kind: 'truncated', reason: chunk.error };
     }
     if (renderQueued) return;
     renderQueued = true;
@@ -125,7 +124,6 @@ async function askNext(question) {
       node.x = movedTo.x;
       node.y = movedTo.y;
     }
-    patchNode(convId, node);
 
     // Only touch the canvas if the user hasn't switched conversations.
     if (convId === state.currentConversationId) {
@@ -151,9 +149,10 @@ async function askNext(question) {
     }
 
     if (wasEmpty) {
-      const renamed = await invoke('rename_conversation', {
+      // An automatic title: the backend keeps a title the user chose instead.
+      const renamed = await invoke('update_conversation', {
         conversationId: convId,
-        title: titleFrom(question),
+        patch: { title: titleFrom(question), titleSource: 'auto' },
       });
       syncConversation(renamed);
       renderConversationList();
@@ -161,8 +160,8 @@ async function askNext(question) {
 
     nodePrompt.value = '';
     // Don't overwrite the cut-off notice with "Done." — it wasn't.
-    statusDiv.textContent = node.truncated
-      ? `Reply cut off — ${node.truncated}.`
+    statusDiv.textContent = node.status.kind === 'truncated'
+      ? `Reply cut off — ${node.status.reason}.`
       : 'Done.';
   } catch (error) {
     // Keep the question in the box so the user can retry; roll the transcript

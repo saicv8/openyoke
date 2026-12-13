@@ -1,5 +1,5 @@
-// The conversation list in the sidebar, and the cache of every conversation's
-// nodes.
+// The conversation list in the sidebar, and opening a conversation. The list
+// holds metadata only; a conversation's nodes are fetched when it's opened.
 import { invoke } from './api.js';
 import { confirmDialog } from './dialogs.js';
 import { statusDiv } from './dom.js';
@@ -17,23 +17,32 @@ const conversationList = document.getElementById('conversations');
 
 export async function loadConversations() {
   try {
-    const data = await invoke('list_conversations');
-    state.conversationsCache = (data.conversations || []).map((c) => ({ ...c, nodes: c.nodes || [] }));
+    const listing = await invoke('list_conversations');
+    state.conversations = listing.conversations;
     renderConversationList();
-    if (state.conversationsCache.length) {
-      openConversation(state.conversationsCache[state.conversationsCache.length - 1].id);
-    } else {
-      await createConversation();
+    const newest = newestConversation();
+    if (newest) await openConversation(newest.id);
+    else await createConversation();
+    // Said last so nothing above overwrites it: a file that can't be read is
+    // left untouched on disk, and the user should know it's there.
+    if (listing.unreadable.length) {
+      const files = listing.unreadable.map((u) => u.error).join(' · ');
+      statusDiv.textContent = `Couldn't read ${listing.unreadable.length} conversation file(s), left as they are: ${files}`;
     }
   } catch (error) {
     statusDiv.textContent = `Could not load conversations: ${error}`;
   }
 }
 
+/// Ids only ever grow, so the highest id is the most recently created.
+function newestConversation() {
+  return state.conversations.reduce((newest, c) => (!newest || c.id > newest.id ? c : newest), null);
+}
+
 export function renderConversationList() {
   conversationList.innerHTML = '';
   // Newest first (ids are monotonic, so highest id = most recently created).
-  const ordered = [...state.conversationsCache].sort((a, b) => b.id - a.id);
+  const ordered = [...state.conversations].sort((a, b) => b.id - a.id);
   ordered.forEach((conversation) => {
     const item = document.createElement('div');
     item.className = 'conversation-item';
@@ -68,14 +77,12 @@ async function deleteConversation(id, title) {
   if (!ok) return;
   try {
     await invoke('delete_conversation', { conversationId: id });
-    state.conversationsCache = state.conversationsCache.filter((c) => c.id !== id);
+    state.conversations = state.conversations.filter((c) => c.id !== id);
     if (id === state.currentConversationId) {
       // The open conversation was deleted — fall back to the newest remaining, or a fresh one.
-      if (state.conversationsCache.length) {
-        openConversation(state.conversationsCache[state.conversationsCache.length - 1].id);
-      } else {
-        await createConversation();
-      }
+      const newest = newestConversation();
+      if (newest) await openConversation(newest.id);
+      else await createConversation();
     } else {
       renderConversationList();
     }
@@ -88,15 +95,20 @@ async function deleteConversation(id, title) {
 export async function createConversation() {
   try {
     const conversation = await invoke('create_conversation', { title: 'New conversation' });
-    conversation.nodes = conversation.nodes || [];
-    state.conversationsCache.push(conversation);
-    openConversation(conversation.id);
+    state.conversations.push(metadataOf(conversation));
+    await openConversation(conversation.id, conversation);
     statusDiv.textContent = `Conversation ${conversation.id} created.`;
     return conversation;
   } catch (error) {
     statusDiv.textContent = `Could not create conversation: ${error}`;
     return null;
   }
+}
+
+/// A conversation as the sidebar keeps it: everything but its nodes.
+function metadataOf(conversation) {
+  const { nodes, version, ...meta } = conversation;
+  return meta;
 }
 
 /// The `titleFrom` helper used to name a conversation after its first question.
@@ -106,13 +118,29 @@ export function titleFrom(question) {
 
 // --- Load / render a conversation's tree ------------------------------------
 
-export function openConversation(id) {
+// Bumped on every open, so when the user clicks through conversations faster
+// than they load, only the last one clicked is shown.
+let openRequest = 0;
+
+/// Show a conversation. Its nodes are fetched unless the caller already has
+/// them (a conversation that was just created).
+export async function openConversation(id, loaded = null) {
+  const request = ++openRequest;
+  let conversation = loaded;
+  if (!conversation) {
+    try {
+      conversation = await invoke('get_conversation', { conversationId: id });
+    } catch (error) {
+      // Leave the conversation that's on screen where it is.
+      if (request === openRequest) statusDiv.textContent = `Could not open conversation: ${error}`;
+      return;
+    }
+  }
+  if (request !== openRequest) return; // another conversation was opened meanwhile
+
   state.currentConversationId = id;
-  const conversation = state.conversationsCache.find((c) => c.id === id);
   state.nodeIndex = new Map();
-  (conversation && Array.isArray(conversation.nodes) ? conversation.nodes : []).forEach((n) => {
-    state.nodeIndex.set(n.id, n);
-  });
+  conversation.nodes.forEach((n) => state.nodeIndex.set(n.id, n));
   state.selectedNodeId = null;
   renderGraph();
   fitViewport();
@@ -120,33 +148,18 @@ export function openConversation(id) {
   renderConversationList(); // the active highlight already shows what's selected
 }
 
-// --- Cache patching (nodes never go through syncConversation) ---------------
-
-export function patchNode(conversationId, node) {
-  const conversation = state.conversationsCache.find((c) => c.id === conversationId);
-  if (conversation) {
-    if (!Array.isArray(conversation.nodes)) conversation.nodes = [];
-    conversation.nodes.push(node);
-  }
-}
-
+/// Drop deleted nodes from the open conversation. Another conversation's nodes
+/// aren't held anywhere, so there's nothing to prune for it.
 export function pruneNodes(conversationId, removedIds) {
-  const set = new Set(removedIds);
-  const conversation = state.conversationsCache.find((c) => c.id === conversationId);
-  if (conversation && Array.isArray(conversation.nodes)) {
-    conversation.nodes = conversation.nodes.filter((n) => !set.has(n.id));
-  }
-  if (conversationId === state.currentConversationId) {
-    removedIds.forEach((id) => state.nodeIndex.delete(id));
-  }
+  if (conversationId !== state.currentConversationId) return;
+  removedIds.forEach((id) => state.nodeIndex.delete(id));
 }
 
-/// Replace the cached copy of a whole conversation (rename/create only).
-export function syncConversation(updated) {
-  const index = state.conversationsCache.findIndex((c) => c.id === updated.id);
-  const withNodes = { ...updated, nodes: updated.nodes || (state.conversationsCache[index]?.nodes ?? []) };
-  if (index >= 0) state.conversationsCache[index] = withNodes;
-  else state.conversationsCache.push(withNodes);
+/// Replace a conversation's metadata in the sidebar list (after a rename).
+export function syncConversation(meta) {
+  const index = state.conversations.findIndex((c) => c.id === meta.id);
+  if (index >= 0) state.conversations[index] = meta;
+  else state.conversations.push(meta);
 }
 
 newConversationButton.addEventListener('click', createConversation);

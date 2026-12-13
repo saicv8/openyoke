@@ -6,31 +6,24 @@
 //! `ancestor_path` only ever walks `parentId` upward, so a node's generation
 //! context is the root->parent chain and siblings are structurally unreachable.
 //!
-//! Everything is Value-level (matching the rest of the codebase) and pure, so
-//! it is exhaustively unit-tested without a running app or Ollama.
+//! Everything works on the typed [`Node`] and is pure, so it is exhaustively
+//! unit-tested without a running app or Ollama.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
-fn node_id(node: &Value) -> Option<u64> {
-    node.get("id").and_then(|v| v.as_u64())
-}
-
-/// A node's parentId, or None for a child of the virtual root (null/absent).
-fn parent_id_of(node: &Value) -> Option<u64> {
-    node.get("parentId").and_then(|v| v.as_u64())
-}
+use crate::model::Node;
 
 /// Next node id = max(existing ids) + 1. NOT len()+1 — deletions shrink the
 /// list, and a length-based id would recycle a live id after a subtree delete,
 /// silently re-parenting orphans or forging a phantom ancestor (a context leak).
-pub fn next_node_id(nodes: &[Value]) -> u64 {
-    nodes.iter().filter_map(node_id).max().unwrap_or(0) + 1
+pub fn next_node_id(nodes: &[Node]) -> u64 {
+    nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1
 }
 
-pub fn find_node(nodes: &[Value], id: u64) -> Option<&Value> {
-    nodes.iter().find(|n| node_id(n) == Some(id))
+pub fn find_node(nodes: &[Node], id: u64) -> Option<&Node> {
+    nodes.iter().find(|n| n.id == id)
 }
 
 /// Ordered root->parent ancestor nodes for `parent_id`.
@@ -39,13 +32,10 @@ pub fn find_node(nodes: &[Value], id: u64) -> Option<&Value> {
 /// the walk), a visited-set (a repeat ends the walk on a cycle), and a hard
 /// iteration cap. Returns the partial isolated chain rather than hanging.
 /// `parent_id == None` (virtual root) yields an empty path.
-pub fn ancestor_path(nodes: &[Value], parent_id: Option<u64>) -> Vec<Value> {
-    let index: HashMap<u64, &Value> = nodes
-        .iter()
-        .filter_map(|n| node_id(n).map(|id| (id, n)))
-        .collect();
+pub fn ancestor_path(nodes: &[Node], parent_id: Option<u64>) -> Vec<&Node> {
+    let index: HashMap<u64, &Node> = nodes.iter().map(|n| (n.id, n)).collect();
 
-    let mut chain: Vec<Value> = Vec::new();
+    let mut chain: Vec<&Node> = Vec::new();
     let mut seen: HashSet<u64> = HashSet::new();
     let cap = nodes.len() + 1;
     let mut current = parent_id;
@@ -63,8 +53,8 @@ pub fn ancestor_path(nodes: &[Value], parent_id: Option<u64>) -> Vec<Value> {
             Some(node) => *node,
             None => break, // dangling parent; keep what we have
         };
-        chain.push(node.clone());
-        current = parent_id_of(node);
+        chain.push(node);
+        current = node.parent_id;
     }
 
     chain.reverse(); // parent->root becomes root->parent  (LOAD-BEARING)
@@ -75,13 +65,11 @@ pub fn ancestor_path(nodes: &[Value], parent_id: Option<u64>) -> Vec<Value> {
 /// question as the final user turn. Every ancestor emits BOTH a user turn
 /// (question) and an assistant turn (answer), even when empty, so the strict
 /// user/assistant alternation Ollama expects is never broken.
-pub fn build_chat_messages(path: &[Value], new_question: &str) -> Vec<Value> {
+pub fn build_chat_messages(path: &[&Node], new_question: &str) -> Vec<Value> {
     let mut messages = Vec::with_capacity(path.len() * 2 + 1);
     for node in path {
-        let question = node.get("question").and_then(|v| v.as_str()).unwrap_or("");
-        let answer = node.get("answer").and_then(|v| v.as_str()).unwrap_or("");
-        messages.push(json!({ "role": "user", "content": question }));
-        messages.push(json!({ "role": "assistant", "content": answer }));
+        messages.push(json!({ "role": "user", "content": node.question }));
+        messages.push(json!({ "role": "assistant", "content": node.answer }));
     }
     messages.push(json!({ "role": "user", "content": new_question }));
     messages
@@ -90,7 +78,7 @@ pub fn build_chat_messages(path: &[Value], new_question: &str) -> Vec<Value> {
 /// Remove `root_id` and its entire subtree. Returns (surviving nodes, removed
 /// ids). Surviving ids/edges are preserved (no renumber). Iterative closure so
 /// depth can't overflow the stack.
-pub fn delete_subtree(nodes: &[Value], root_id: u64) -> (Vec<Value>, Vec<u64>) {
+pub fn delete_subtree(nodes: &[Node], root_id: u64) -> (Vec<Node>, Vec<u64>) {
     if find_node(nodes, root_id).is_none() {
         return (nodes.to_vec(), Vec::new());
     }
@@ -100,16 +88,12 @@ pub fn delete_subtree(nodes: &[Value], root_id: u64) -> (Vec<Value>, Vec<u64>) {
     loop {
         let mut grew = false;
         for node in nodes {
-            let id = match node_id(node) {
-                Some(id) => id,
-                None => continue,
-            };
-            if removed.contains(&id) {
+            if removed.contains(&node.id) {
                 continue;
             }
-            if let Some(parent) = parent_id_of(node) {
+            if let Some(parent) = node.parent_id {
                 if removed.contains(&parent) {
-                    removed.insert(id);
+                    removed.insert(node.id);
                     grew = true;
                 }
             }
@@ -119,42 +103,37 @@ pub fn delete_subtree(nodes: &[Value], root_id: u64) -> (Vec<Value>, Vec<u64>) {
         }
     }
 
-    let survivors: Vec<Value> = nodes
-        .iter()
-        .filter(|n| node_id(n).map(|id| !removed.contains(&id)).unwrap_or(true))
-        .cloned()
-        .collect();
+    let survivors: Vec<Node> = nodes.iter().filter(|n| !removed.contains(&n.id)).cloned().collect();
     let mut removed_ids: Vec<u64> = removed.into_iter().collect();
     removed_ids.sort_unstable();
     (survivors, removed_ids)
 }
 
 /// Set a node's canvas position. Returns the updated node clone, or None.
-pub fn set_position(nodes: &mut [Value], id: u64, x: f64, y: f64) -> Option<Value> {
-    for node in nodes.iter_mut() {
-        if node_id(node) == Some(id) {
-            node["x"] = json!(x);
-            node["y"] = json!(y);
-            return Some(node.clone());
-        }
-    }
-    None
+pub fn set_position(nodes: &mut [Node], id: u64, x: f64, y: f64) -> Option<Node> {
+    let node = nodes.iter_mut().find(|n| n.id == id)?;
+    node.x = x;
+    node.y = y;
+    Some(node.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn node(id: u64, parent: Option<u64>, q: &str, a: &str) -> Value {
-        json!({
-            "id": id,
-            "parentId": parent,
-            "question": q,
-            "answer": a,
-            "model": "m",
-            "x": 0.0,
-            "y": 0.0,
-        })
+    fn node(id: u64, parent: Option<u64>, q: &str, a: &str) -> Node {
+        Node {
+            id,
+            parent_id: parent,
+            question: q.to_string(),
+            answer: a.to_string(),
+            model: "m".to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn ids<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> Vec<u64> {
+        nodes.into_iter().map(|n| n.id).collect()
     }
 
     #[test]
@@ -200,7 +179,7 @@ mod tests {
             node(3, Some(2), "q3", "a3"),
         ];
         let path = ancestor_path(&nodes, Some(3));
-        let ids: Vec<u64> = path.iter().filter_map(node_id).collect();
+        let ids: Vec<u64> = ids(path.iter().copied());
         assert_eq!(ids, vec![1, 2, 3]); // would be [3,2,1] without reverse()
     }
 
@@ -214,7 +193,7 @@ mod tests {
         ];
         // Creating a child under node 2: context is [1, 2]; node 3's branch is invisible.
         let path = ancestor_path(&nodes, Some(2));
-        let ids: Vec<u64> = path.iter().filter_map(node_id).collect();
+        let ids: Vec<u64> = ids(path.iter().copied());
         assert_eq!(ids, vec![1, 2]);
         assert!(!ids.contains(&3)); // sibling branch excluded
     }
@@ -230,7 +209,7 @@ mod tests {
             node(5, Some(3), "b2_q", "b2_a"),
         ];
         let path = ancestor_path(&nodes, Some(4));
-        let ids: Vec<u64> = path.iter().filter_map(node_id).collect();
+        let ids: Vec<u64> = ids(path.iter().copied());
         assert_eq!(ids, vec![1, 2, 4]);
         assert!(!ids.contains(&3) && !ids.contains(&5)); // B-branch invisible
     }
@@ -254,7 +233,7 @@ mod tests {
     fn ancestor_path_dangling_parent_stops() {
         let nodes = vec![node(2, Some(999), "q2", "a2")];
         let path = ancestor_path(&nodes, Some(2));
-        let ids: Vec<u64> = path.iter().filter_map(node_id).collect();
+        let ids: Vec<u64> = ids(path.iter().copied());
         assert_eq!(ids, vec![2]); // 999 is dangling; walk stops cleanly
     }
 
@@ -266,7 +245,8 @@ mod tests {
 
     #[test]
     fn build_chat_messages_alternates_roles() {
-        let path = vec![node(1, None, "q1", "a1"), node(2, Some(1), "q2", "a2")];
+        let nodes = [node(1, None, "q1", "a1"), node(2, Some(1), "q2", "a2")];
+        let path: Vec<&Node> = nodes.iter().collect();
         let messages = build_chat_messages(&path, "q3");
         assert_eq!(
             messages,
@@ -282,7 +262,8 @@ mod tests {
 
     #[test]
     fn build_chat_messages_preserves_empty_turns() {
-        let path = vec![node(1, None, "", "")];
+        let nodes = [node(1, None, "", "")];
+        let path: Vec<&Node> = nodes.iter().collect();
         let messages = build_chat_messages(&path, "next");
         assert_eq!(messages.len(), 3); // empty question + empty answer + new question
         assert_eq!(messages[0], json!({ "role": "user", "content": "" }));
@@ -308,7 +289,7 @@ mod tests {
         ];
         let (survivors, removed) = delete_subtree(&nodes, 2);
         assert_eq!(removed, vec![2, 3]);
-        let ids: Vec<u64> = survivors.iter().filter_map(node_id).collect();
+        let ids: Vec<u64> = ids(&survivors);
         assert_eq!(ids, vec![1, 4]);
     }
 
@@ -324,9 +305,9 @@ mod tests {
     fn set_position_updates_xy() {
         let mut nodes = vec![node(1, None, "", "")];
         let updated = set_position(&mut nodes, 1, 12.5, 34.0).unwrap();
-        assert_eq!(updated["x"], 12.5);
-        assert_eq!(updated["y"], 34.0);
-        assert_eq!(nodes[0]["x"], 12.5);
+        assert_eq!(updated.x, 12.5);
+        assert_eq!(updated.y, 34.0);
+        assert_eq!(nodes[0].x, 12.5);
         assert!(set_position(&mut nodes, 99, 1.0, 1.0).is_none());
     }
 }

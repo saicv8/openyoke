@@ -182,7 +182,7 @@ answers); paste your own to change how the assistant behaves.
 
 On first launch OpenYoke asks you to choose a **storage folder**. Your conversations (full history and branch structure) and settings are saved there as JSON, so nothing is lost between sessions.
 
-- **Your data**: `conversations.json` and `settings.json` in the folder you pick.
+- **Your data**: in the folder you pick, one JSON file per conversation (`conversations/<id>.json`), an `index.json` that lists them (rebuilt from those files if it's ever lost), and `settings.json`.
 - **A tiny pointer**: a `config.json` in the OS app-data dir remembers *where* your folder is — the only thing stored outside it.
 - **Model weights** are managed by Ollama in `~/.ollama/`, not by OpenYoke.
 
@@ -203,6 +203,7 @@ OpenYoke is a **pure Tauri** app — a Rust backend and a dependency-free web UI
 │   • tree.rs   branching + context     │
 │   • ollama.rs model + streaming chat  │
 │   • storage.rs your data folder       │
+│   • store.rs  conversations on disk   │
 │   • catalog.rs model library          │
 └──────────────────────────────────────┘
 ```
@@ -210,6 +211,8 @@ OpenYoke is a **pure Tauri** app — a Rust backend and a dependency-free web UI
 - `static/` — the graph + model-management UI (vanilla HTML/CSS/JS, no bundler).
 - `src-tauri/src/tree.rs` — pure branching-tree logic and the context-isolation walk.
 - `src-tauri/src/ollama.rs` — the single seam to Ollama (`list_models`, `chat_stream`, `pull_model`, `delete_model`).
+- `src-tauri/src/model.rs` — the typed conversation and node format stored on disk.
+- `src-tauri/src/store.rs` — one file per conversation plus a rebuildable index.
 - `src-tauri/src/storage.rs` — resolves the user-chosen storage folder.
 - `src-tauri/src/catalog.rs` — the browsable model library (remote-refreshable, bundled fallback).
 

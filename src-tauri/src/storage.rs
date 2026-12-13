@@ -117,6 +117,15 @@ pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Write `body` atomically: write a sibling temp file, then rename over the
+/// target. An interrupted write can never leave a truncated file that a later
+/// read would treat as corrupt (or, worse, silently discard).
+pub fn write_atomic(path: &Path, body: &str) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

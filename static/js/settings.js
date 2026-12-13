@@ -89,20 +89,19 @@ let autosaveFollowUp = {};
 
 async function persistSettings({ reloadModels = false, reloadCatalog = false } = {}) {
   try {
-    await invoke('save_settings', {
-      baseUrl: baseUrl(),
-      // An empty picker (Ollama down, or no keys yet) must not wipe the stored
-      // model — autosave fires far more often than the old Save button, so this
-      // would otherwise erase the choice on an unrelated keystroke.
-      defaultModel: modelSelect.value || state.savedDefaultModel || '',
-      catalogUrl: catalogUrlInput.value.trim(),
-      openaiKey: openaiKeyInput.value.trim(),
-      openaiBaseUrl: openaiBaseInput.value.trim(),
-      anthropicKey: anthropicKeyInput.value.trim(),
-      googleKey: googleKeyInput.value.trim(),
-      systemPrompt: systemPromptInput.value.trim(),
+    // Only this form's fields. The model is saved by the picker on its own, so
+    // an empty picker (Ollama down, no keys yet) can't wipe the stored choice.
+    await invoke('patch_settings', {
+      patch: {
+        base_url: baseUrl(),
+        catalog_url: catalogUrlInput.value.trim(),
+        openai_key: openaiKeyInput.value.trim(),
+        openai_base_url: openaiBaseInput.value.trim(),
+        anthropic_key: anthropicKeyInput.value.trim(),
+        google_key: googleKeyInput.value.trim(),
+        system_prompt: systemPromptInput.value.trim(),
+      },
     });
-    state.savedDefaultModel = modelSelect.value || state.savedDefaultModel || '';
     statusDiv.textContent = 'Settings saved.';
     // Only re-query providers when a field that changes their result moved.
     if (reloadModels) await fetchModels();
@@ -130,12 +129,12 @@ function flushAutosave() {
 
 // Persist the model as soon as it's picked. Relying on "Save settings" meant a
 // switched model was lost on quit, since nothing else writes default_model.
-// This uses the single-field command rather than a full save, so picking a
-// model can't commit a half-typed API key sitting in another input.
+// The patch names only the model, so picking one can't commit a half-typed
+// API key sitting in another input.
 modelSelect.addEventListener('change', async () => {
   state.savedDefaultModel = modelSelect.value;
   try {
-    await invoke('set_default_model', { model: modelSelect.value });
+    await invoke('patch_settings', { patch: { default_model: modelSelect.value } });
     statusDiv.textContent = 'Settings saved.';
   } catch (error) {
     statusDiv.textContent = `Could not save model choice: ${error}`;

@@ -69,8 +69,9 @@ The Claude-style shell, on top of foundations that make every later feature chea
 **Outcome:** a versioned, typed storage format that a 1,000-node conversation doesn't slow down — migrated without losing a single node.
 *Principle 6 — your data is plain files.* · `area: storage` · [#26](https://github.com/saicv8/OpenYoke/issues/26)
 
-- 📋 Typed Rust structs for conversations and nodes (timestamps, starred, project, model, active path; node parts, status, usage, citations).
-- 📋 One JSON file per conversation plus a rebuildable index; attachments stored by content hash.
+- ✅ Typed Rust structs for conversations and nodes (timestamps, starred, project, model, active path; node parts, status, usage, citations).
+- ✅ One JSON file per conversation plus a rebuildable index.
+- 📋 Attachments stored by content hash.
 - 📋 One-time v1 → v2 migration with a backup; a corrupt file aborts and is never overwritten.
 - 📋 Nodes are saved as they stream, so quitting mid-answer keeps the partial reply.
 - 📋 Keep web-search sources on the node, so they can be shown as citations.

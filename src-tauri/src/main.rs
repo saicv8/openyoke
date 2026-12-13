@@ -4,29 +4,35 @@
 mod anthropic;
 mod catalog;
 mod google;
+mod model;
 mod ollama;
 mod openai;
 mod search;
 mod sse;
 mod storage;
+mod store;
 mod tree;
 
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
-/// Serializes every read-modify-write of conversations.json so concurrent
-/// commands can't mint colliding node ids or clobber each other's writes.
-/// Held only across the synchronous critical section, never across an `.await`.
+/// Serializes every read-modify-write of the stored data (conversations and
+/// settings) so concurrent commands can't mint colliding ids or clobber each
+/// other's writes. Held only across the synchronous critical section, never
+/// across an `.await`.
 type WriteLock = Mutex<()>;
 
+use model::{Conversation, ConversationMeta, ConversationPatch, Node, NodeOptions, NodeStatus, Part};
 use ollama::PullProgress;
-use storage::StorageStatus;
+use storage::{write_atomic, StorageStatus};
+use store::{Listing, Store};
 
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434";
 
@@ -71,69 +77,52 @@ impl Default for Settings {
     }
 }
 
-// --- Pure helpers (unit-tested below) ---------------------------------------
-
-/// Build a new conversation record (an empty conversation tree).
-fn build_conversation(existing: &[Value], title: &str) -> Value {
-    // max(id)+1, not len+1: robust against gaps from an externally-edited file.
-    let next_id = existing
-        .iter()
-        .filter_map(|c| c.get("id").and_then(|v| v.as_u64()))
-        .max()
-        .unwrap_or(0)
-        + 1;
-    json!({
-        "id": next_id,
-        "title": title,
-        "nodes": [],
-    })
+/// A change to the settings. Fields left out keep their stored value, so a
+/// caller only ever writes what it means to: picking a model can't commit a
+/// half-typed API key, and saving the form can't wipe the chosen model.
+/// Keys are snake_case, like `settings.json` and `load_settings`.
+#[derive(Deserialize, Default, Debug)]
+#[serde(deny_unknown_fields)]
+struct SettingsPatch {
+    base_url: Option<String>,
+    default_model: Option<String>,
+    catalog_url: Option<String>,
+    openai_key: Option<String>,
+    openai_base_url: Option<String>,
+    anthropic_key: Option<String>,
+    google_key: Option<String>,
+    system_prompt: Option<String>,
 }
 
-/// Locate a conversation by id, returning its index in the list.
-fn conversation_index(conversations: &[Value], id: u64) -> Result<usize, String> {
-    conversations
-        .iter()
-        .position(|c| c.get("id").and_then(|i| i.as_u64()) == Some(id))
-        .ok_or_else(|| format!("Conversation {id} not found"))
-}
-
-/// Read a conversation's node array (missing/legacy => empty tree).
-fn conversation_nodes(conversation: &Value) -> Vec<Value> {
-    conversation
-        .get("nodes")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default()
-}
-
-/// Rename the conversation with `id`. Returns the updated record, or `None`.
-fn set_title(conversations: &mut [Value], id: u64, title: &str) -> Option<Value> {
-    for conversation in conversations.iter_mut() {
-        if conversation.get("id").and_then(|i| i.as_u64()) == Some(id) {
-            conversation["title"] = json!(title);
-            return Some(conversation.clone());
+impl SettingsPatch {
+    fn apply(self, settings: &mut Settings) {
+        let fields = [
+            (self.base_url, &mut settings.base_url),
+            (self.default_model, &mut settings.default_model),
+            (self.catalog_url, &mut settings.catalog_url),
+            (self.openai_key, &mut settings.openai_key),
+            (self.openai_base_url, &mut settings.openai_base_url),
+            (self.anthropic_key, &mut settings.anthropic_key),
+            (self.google_key, &mut settings.google_key),
+            (self.system_prompt, &mut settings.system_prompt),
+        ];
+        for (value, field) in fields {
+            if let Some(value) = value {
+                *field = value;
+            }
         }
     }
-    None
+}
+
+/// Unix time in milliseconds, for the timestamps in the stored conversations.
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 // --- Storage-backed file access ---------------------------------------------
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(storage::data_dir(app)?.join("settings.json"))
-}
-
-fn conversations_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(storage::data_dir(app)?.join("conversations.json"))
-}
-
-/// Write `body` atomically: write a sibling temp file, then rename over the
-/// target. An interrupted write can never leave a truncated file that a later
-/// read would treat as corrupt (or, worse, silently discard).
-fn write_atomic(path: &std::path::Path, body: &str) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
 fn read_settings(app: &AppHandle) -> Result<Settings, String> {
@@ -145,20 +134,12 @@ fn read_settings(app: &AppHandle) -> Result<Settings, String> {
     serde_json::from_str(&text).map_err(|e| format!("settings.json is corrupt: {e}"))
 }
 
-fn read_conversations(app: &AppHandle) -> Result<Vec<Value>, String> {
-    let path = conversations_path(app)?;
-    if !path.exists() {
-        return Ok(vec![]);
-    }
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    // Propagate parse errors rather than silently returning []: a mutating
-    // command must ABORT on a corrupt file, never overwrite it with defaults.
-    serde_json::from_str(&text).map_err(|e| format!("conversations.json is corrupt: {e}"))
+fn open_store(app: &AppHandle) -> Result<Store, String> {
+    Store::open(&storage::data_dir(app)?)
 }
 
-fn write_conversations(app: &AppHandle, conversations: &[Value]) -> Result<(), String> {
-    let body = serde_json::to_string_pretty(conversations).map_err(|e| e.to_string())?;
-    write_atomic(&conversations_path(app)?, &body)
+fn lock(write_lock: &WriteLock) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())
 }
 
 // --- Storage-location commands (usable before storage is configured) --------
@@ -180,50 +161,31 @@ fn load_settings(app: AppHandle) -> Result<Settings, String> {
     read_settings(&app)
 }
 
+/// Change only the settings named in `patch`; everything else stays as stored.
 #[tauri::command]
-fn save_settings(
-    app: AppHandle,
-    base_url: String,
-    default_model: String,
-    catalog_url: String,
-    openai_key: String,
-    openai_base_url: String,
-    anthropic_key: String,
-    google_key: String,
-    system_prompt: String,
-) -> Result<Settings, String> {
-    let settings = Settings {
-        base_url,
-        default_model,
-        catalog_url,
-        openai_key,
-        openai_base_url,
-        anthropic_key,
-        google_key,
-        system_prompt,
-    };
-    let body = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    write_atomic(&settings_path(&app)?, &body)?;
-    Ok(settings)
-}
-
-/// Persist ONLY the active model, leaving every other setting untouched.
-///
-/// The picker saves on every change, and a full `save_settings` would commit
-/// whatever half-typed API key or base URL happens to be sitting in the other
-/// inputs at that moment. Patching the stored settings avoids that.
-#[tauri::command]
-fn set_default_model(app: AppHandle, model: String) -> Result<Settings, String> {
+fn patch_settings(app: AppHandle, write_lock: State<'_, WriteLock>, patch: SettingsPatch) -> Result<Settings, String> {
+    // Two quick patches (a model pick and a form autosave) must not each
+    // write back the other's stale copy.
+    let _guard = lock(&write_lock)?;
     let mut settings = read_settings(&app)?;
-    settings.default_model = model;
+    patch.apply(&mut settings);
     let body = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     write_atomic(&settings_path(&app)?, &body)?;
     Ok(settings)
 }
 
+/// Every conversation's metadata for the sidebar: no nodes. A conversation is
+/// opened with `get_conversation`.
 #[tauri::command]
-fn list_conversations(app: AppHandle) -> Result<Value, String> {
-    Ok(json!({ "conversations": read_conversations(&app)? }))
+fn list_conversations(app: AppHandle, write_lock: State<'_, WriteLock>) -> Result<Listing, String> {
+    // Listing can rebuild and rewrite the index, so it takes the lock too.
+    let _guard = lock(&write_lock)?;
+    open_store(&app)?.list()
+}
+
+#[tauri::command]
+fn get_conversation(app: AppHandle, conversation_id: u64) -> Result<Conversation, String> {
+    open_store(&app)?.get(conversation_id)
 }
 
 #[tauri::command]
@@ -231,13 +193,30 @@ fn create_conversation(
     app: AppHandle,
     write_lock: State<'_, WriteLock>,
     title: String,
-) -> Result<Value, String> {
-    let _guard = write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())?;
-    let mut conversations = read_conversations(&app)?;
-    let conversation = build_conversation(&conversations, &title);
-    conversations.push(conversation.clone());
-    write_conversations(&app, &conversations)?;
-    Ok(conversation)
+) -> Result<Conversation, String> {
+    let _guard = lock(&write_lock)?;
+    open_store(&app)?.create(&title, now_ms())
+}
+
+/// Rename, star, move or otherwise change a conversation's metadata.
+#[tauri::command]
+fn update_conversation(
+    app: AppHandle,
+    write_lock: State<'_, WriteLock>,
+    conversation_id: u64,
+    patch: ConversationPatch,
+) -> Result<ConversationMeta, String> {
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
+    if let Some(Some(leaf)) = patch.active_leaf {
+        if tree::find_node(&conversation.nodes, leaf).is_none() {
+            return Err(format!("Node {leaf} not found"));
+        }
+    }
+    patch.apply(&mut conversation.meta);
+    store.save(&mut conversation)?;
+    Ok(conversation.meta)
 }
 
 /// Create a child node under `parent_id` (None = virtual root, i.e. a new
@@ -363,24 +342,23 @@ async fn create_node(
     web_search: bool,
     x: f64,
     y: f64,
-) -> Result<Value, String> {
+) -> Result<Node, String> {
     if model.trim().is_empty() {
         return Err("No model selected. Pick or download a model first.".to_string());
     }
 
     // Snapshot the tree to assemble the isolated context (best-effort; the
     // authoritative checks happen under the lock after the await).
-    let conversations = read_conversations(&app)?;
-    let idx = conversation_index(&conversations, conversation_id)?;
-    let nodes = conversation_nodes(&conversations[idx]);
+    let snapshot = open_store(&app)?.get(conversation_id)?;
+    let nodes = &snapshot.nodes;
 
     if let Some(parent) = parent_id {
-        if tree::find_node(&nodes, parent).is_none() {
+        if tree::find_node(nodes, parent).is_none() {
             return Err(format!("Parent node {parent} not found"));
         }
     }
 
-    let path = tree::ancestor_path(&nodes, parent_id);
+    let path = tree::ancestor_path(nodes, parent_id);
 
     let settings = read_settings(&app)?;
     let system = if settings.system_prompt.trim().is_empty() {
@@ -435,44 +413,93 @@ async fn create_node(
 
     // Critical section: serialize mint + write against other mutations. Holds
     // the lock across no `.await`, so the future stays Send.
-    let _guard = write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())?;
-    let mut conversations = read_conversations(&app)?;
-    let idx = conversation_index(&conversations, conversation_id)?;
-    let fresh_nodes = conversation_nodes(&conversations[idx]);
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
 
     // Re-validate the parent after the await: a concurrent delete could have
     // removed it, and we must not persist a node with a dangling parentId.
     if let Some(parent) = parent_id {
-        if tree::find_node(&fresh_nodes, parent).is_none() {
+        if tree::find_node(&conversation.nodes, parent).is_none() {
             return Err(format!("Parent node {parent} was removed before the reply arrived"));
         }
     }
 
-    let new_id = tree::next_node_id(&fresh_nodes);
-    let mut node = json!({
-        "id": new_id,
-        "parentId": parent_id,
-        "question": question,
-        "answer": answer.text,
-        "model": model,
-        "x": x,
-        "y": y,
-    });
-    // Only present on an incomplete answer, so existing nodes stay untouched
-    // and the frontend can treat its absence as "this one finished".
-    if let Some(reason) = answer.cutoff {
-        node["truncated"] = json!(reason);
-    }
-
-    if !conversations[idx].get("nodes").map(Value::is_array).unwrap_or(false) {
-        conversations[idx]["nodes"] = json!([]);
-    }
-    conversations[idx]["nodes"]
-        .as_array_mut()
-        .expect("nodes ensured to be an array")
-        .push(node.clone());
-    write_conversations(&app, &conversations)?;
+    let node = build_node(
+        tree::next_node_id(&conversation.nodes),
+        parent_id,
+        question,
+        model,
+        answer,
+        NodeOptions { web_search },
+        (x, y),
+        now_ms(),
+    );
+    add_node(&mut conversation, node.clone());
+    store.save(&mut conversation)?;
     Ok(node)
+}
+
+/// The node for a finished reply. A reply that ended before the model was
+/// done keeps its text but is marked truncated, with the reason, so it isn't
+/// shown as a complete answer.
+#[allow(clippy::too_many_arguments)]
+fn build_node(
+    id: u64,
+    parent_id: Option<u64>,
+    question: String,
+    model: String,
+    reply: sse::Completion,
+    options: NodeOptions,
+    (x, y): (f64, f64),
+    now: u64,
+) -> Node {
+    let status = match reply.cutoff {
+        Some(reason) => NodeStatus::Truncated { reason },
+        None => NodeStatus::Complete,
+    };
+    let mut node = Node {
+        id,
+        parent_id,
+        created_at: now,
+        model,
+        question,
+        parts: vec![Part::Text { text: reply.text }],
+        status,
+        options,
+        x,
+        y,
+        ..Default::default()
+    };
+    node.normalize();
+    node
+}
+
+/// Add a new node to a conversation: it becomes the end of the active path,
+/// its model becomes the conversation's, and the conversation counts as
+/// updated.
+fn add_node(conversation: &mut Conversation, node: Node) {
+    let meta = &mut conversation.meta;
+    meta.active_leaf = Some(node.id);
+    meta.model = Some(node.model.clone());
+    meta.updated_at = node.created_at;
+    conversation.nodes.push(node);
+}
+
+/// Delete a node and its subtree from a conversation. The active path, if it
+/// ran through the deleted subtree, falls back to the deleted node's parent.
+fn remove_subtree(conversation: &mut Conversation, node_id: u64, now: u64) -> Result<Vec<u64>, String> {
+    let parent = tree::find_node(&conversation.nodes, node_id)
+        .ok_or_else(|| format!("Node {node_id} not found"))?
+        .parent_id;
+    let (survivors, removed_ids) = tree::delete_subtree(&conversation.nodes, node_id);
+    conversation.nodes = survivors;
+    let meta = &mut conversation.meta;
+    if meta.active_leaf.is_some_and(|leaf| removed_ids.contains(&leaf)) {
+        meta.active_leaf = parent;
+    }
+    meta.updated_at = now;
+    Ok(removed_ids)
 }
 
 #[tauri::command]
@@ -483,17 +510,13 @@ fn update_node_position(
     node_id: u64,
     x: f64,
     y: f64,
-) -> Result<Value, String> {
-    let _guard = write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())?;
-    let mut conversations = read_conversations(&app)?;
-    let idx = conversation_index(&conversations, conversation_id)?;
-    let nodes = conversations[idx]
-        .get_mut("nodes")
-        .and_then(|v| v.as_array_mut())
-        .ok_or_else(|| "Conversation has no nodes".to_string())?;
-    let updated = tree::set_position(nodes, node_id, x, y)
+) -> Result<Node, String> {
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
+    let updated = tree::set_position(&mut conversation.nodes, node_id, x, y)
         .ok_or_else(|| format!("Node {node_id} not found"))?;
-    write_conversations(&app, &conversations)?;
+    store.save(&mut conversation)?;
     Ok(updated)
 }
 
@@ -506,32 +529,12 @@ fn delete_node(
     conversation_id: u64,
     node_id: u64,
 ) -> Result<Value, String> {
-    let _guard = write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())?;
-    let mut conversations = read_conversations(&app)?;
-    let idx = conversation_index(&conversations, conversation_id)?;
-    let nodes = conversation_nodes(&conversations[idx]);
-    if tree::find_node(&nodes, node_id).is_none() {
-        return Err(format!("Node {node_id} not found"));
-    }
-    let (survivors, removed_ids) = tree::delete_subtree(&nodes, node_id);
-    conversations[idx]["nodes"] = json!(survivors);
-    write_conversations(&app, &conversations)?;
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
+    let removed_ids = remove_subtree(&mut conversation, node_id, now_ms())?;
+    store.save(&mut conversation)?;
     Ok(json!({ "conversationId": conversation_id, "removedIds": removed_ids }))
-}
-
-#[tauri::command]
-fn rename_conversation(
-    app: AppHandle,
-    write_lock: State<'_, WriteLock>,
-    conversation_id: u64,
-    title: String,
-) -> Result<Value, String> {
-    let _guard = write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())?;
-    let mut conversations = read_conversations(&app)?;
-    let updated = set_title(&mut conversations, conversation_id, &title)
-        .ok_or_else(|| format!("Conversation {conversation_id} not found"))?;
-    write_conversations(&app, &conversations)?;
-    Ok(updated)
 }
 
 /// Delete a whole conversation (and, implicitly, its entire node tree).
@@ -541,11 +544,8 @@ fn delete_conversation(
     write_lock: State<'_, WriteLock>,
     conversation_id: u64,
 ) -> Result<Value, String> {
-    let _guard = write_lock.lock().map_err(|_| "conversation lock poisoned".to_string())?;
-    let mut conversations = read_conversations(&app)?;
-    let idx = conversation_index(&conversations, conversation_id)?;
-    conversations.remove(idx);
-    write_conversations(&app, &conversations)?;
+    let _guard = lock(&write_lock)?;
+    open_store(&app)?.delete(conversation_id)?;
     Ok(json!({ "deletedId": conversation_id }))
 }
 
@@ -634,14 +634,14 @@ fn main() {
             get_storage_status,
             set_storage_dir,
             load_settings,
-            save_settings,
-            set_default_model,
+            patch_settings,
             list_conversations,
+            get_conversation,
             create_conversation,
+            update_conversation,
             create_node,
             update_node_position,
             delete_node,
-            rename_conversation,
             delete_conversation,
             list_models,
             list_all_models,
@@ -657,12 +657,8 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// `set_default_model` reads, patches one field, and writes back. If that
-    /// round-trip dropped anything, switching models in the picker would wipe
-    /// the user's API keys — so pin that it doesn't.
-    #[test]
-    fn patching_the_default_model_preserves_every_other_setting() {
-        let stored = Settings {
+    fn stored_settings() -> Settings {
+        Settings {
             base_url: "http://example:1234".into(),
             default_model: "ollama:llama3.2:1b".into(),
             catalog_url: "https://example/catalog.json".into(),
@@ -671,12 +667,20 @@ mod tests {
             anthropic_key: "sk-ant".into(),
             google_key: "goog".into(),
             system_prompt: "be terse".into(),
-        };
-        let on_disk = serde_json::to_string_pretty(&stored).unwrap();
+        }
+    }
 
-        // Exactly what the command does between read and write.
+    /// The model picker patches one field. If that dropped anything, switching
+    /// models would wipe the user's API keys, so pin that it doesn't.
+    #[test]
+    fn patching_the_default_model_preserves_every_other_setting() {
+        let on_disk = serde_json::to_string_pretty(&stored_settings()).unwrap();
+
+        // Exactly what patch_settings does between read and write.
         let mut patched: Settings = serde_json::from_str(&on_disk).unwrap();
-        patched.default_model = "anthropic:claude-opus-4-8".into();
+        let patch: SettingsPatch =
+            serde_json::from_value(json!({ "default_model": "anthropic:claude-opus-4-8" })).unwrap();
+        patch.apply(&mut patched);
         let rewritten: Settings =
             serde_json::from_str(&serde_json::to_string_pretty(&patched).unwrap()).unwrap();
 
@@ -762,44 +766,104 @@ mod tests {
         assert!(sanitize_query("   \n  ").is_none());
     }
 
+    /// The settings form patches its fields without the model, so an empty
+    /// picker (Ollama down, no keys yet) can't wipe the stored choice.
     #[test]
-    fn build_conversation_increments_id() {
-        let existing = vec![build_conversation(&[], "first")];
-        let second = build_conversation(&existing, "second");
-        assert_eq!(second["id"], 2);
-        assert_eq!(second["title"], "second");
-        assert_eq!(second["nodes"], json!([]));
+    fn patching_the_form_fields_leaves_the_model_alone() {
+        let mut settings = stored_settings();
+        let patch: SettingsPatch = serde_json::from_value(json!({
+            "base_url": "http://other:1",
+            "openai_key": "",
+            "system_prompt": "be thorough",
+        }))
+        .unwrap();
+        patch.apply(&mut settings);
+        assert_eq!(settings.default_model, "ollama:llama3.2:1b");
+        assert_eq!(settings.base_url, "http://other:1");
+        assert_eq!(settings.openai_key, "", "an empty value is a real change");
+        assert_eq!(settings.system_prompt, "be thorough");
+        assert_eq!(settings.anthropic_key, "sk-ant");
     }
 
     #[test]
-    fn conversation_index_finds_and_errors() {
-        let conversations = vec![
-            json!({ "id": 1, "title": "a", "nodes": [] }),
-            json!({ "id": 2, "title": "b", "nodes": [] }),
-        ];
-        assert_eq!(conversation_index(&conversations, 2).unwrap(), 1);
-        assert!(conversation_index(&conversations, 99).is_err());
+    fn a_settings_patch_with_an_unknown_field_is_rejected() {
+        assert!(serde_json::from_value::<SettingsPatch>(json!({ "baseUrl": "camelCase typo" })).is_err());
+    }
+
+    fn reply(text: &str, cutoff: Option<&str>) -> sse::Completion {
+        sse::Completion { text: text.into(), cutoff: cutoff.map(String::from) }
+    }
+
+    fn node_with(id: u64, parent: Option<u64>, text: &str, cutoff: Option<&str>) -> Node {
+        build_node(id, parent, "q".into(), "ollama:m".into(), reply(text, cutoff), NodeOptions::default(), (1.0, 2.0), 50)
     }
 
     #[test]
-    fn build_conversation_uses_max_id_not_len() {
-        // A gap (ids 1, 5) must not recycle: next is 6, not len+1 (== 3).
-        let existing = vec![json!({ "id": 1 }), json!({ "id": 5 })];
-        assert_eq!(build_conversation(&existing, "x")["id"], 6);
+    fn a_finished_reply_becomes_a_complete_node() {
+        let node = build_node(
+            3,
+            Some(2),
+            "why?".into(),
+            "anthropic:claude".into(),
+            reply("because", None),
+            NodeOptions { web_search: true },
+            (10.0, 20.0),
+            1_000,
+        );
+        assert_eq!(node.id, 3);
+        assert_eq!(node.parent_id, Some(2));
+        assert_eq!(node.question, "why?");
+        assert_eq!(node.model, "anthropic:claude");
+        assert_eq!(node.parts, vec![Part::Text { text: "because".into() }]);
+        assert_eq!(node.answer, "because");
+        assert_eq!(node.status, NodeStatus::Complete);
+        assert!(node.options.web_search);
+        assert_eq!((node.x, node.y, node.created_at), (10.0, 20.0, 1_000));
     }
 
     #[test]
-    fn conversation_nodes_defaults_empty_for_legacy() {
-        let legacy = json!({ "id": 1, "title": "old", "messages": [] });
-        assert!(conversation_nodes(&legacy).is_empty());
+    fn a_cut_off_reply_keeps_its_text_and_says_why() {
+        let node = node_with(1, None, "half an ans", Some("output cap"));
+        assert_eq!(node.answer, "half an ans");
+        assert_eq!(node.status, NodeStatus::Truncated { reason: "output cap".into() });
     }
 
     #[test]
-    fn set_title_renames_conversation() {
-        let mut conversations = vec![build_conversation(&[], "New conversation")];
-        let updated = set_title(&mut conversations, 1, "Renamed").unwrap();
-        assert_eq!(updated["title"], "Renamed");
-        assert_eq!(conversations[0]["title"], "Renamed");
+    fn adding_a_node_moves_the_active_path_and_the_conversation_forward() {
+        let mut conversation = Conversation::new(ConversationMeta { id: 1, updated_at: 10, ..Default::default() });
+        add_node(&mut conversation, node_with(1, None, "a", None));
+        assert_eq!(conversation.nodes.len(), 1);
+        assert_eq!(conversation.meta.active_leaf, Some(1));
+        assert_eq!(conversation.meta.model.as_deref(), Some("ollama:m"));
+        assert_eq!(conversation.meta.updated_at, 50);
+    }
+
+    #[test]
+    fn deleting_the_active_path_falls_back_to_the_parent() {
+        // 1 <- 2 <- 3, and 4 under 1; the active path ends at 3.
+        let mut conversation = Conversation::new(ConversationMeta { id: 1, ..Default::default() });
+        for (id, parent) in [(1, None), (2, Some(1)), (3, Some(2)), (4, Some(1))] {
+            add_node(&mut conversation, node_with(id, parent, "a", None));
+        }
+        conversation.meta.active_leaf = Some(3);
+
+        let removed = remove_subtree(&mut conversation, 2, 99).unwrap();
+        assert_eq!(removed, vec![2, 3]);
+        assert_eq!(conversation.meta.active_leaf, Some(1));
+        assert_eq!(conversation.meta.updated_at, 99);
+        assert_eq!(conversation.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), vec![1, 4]);
+    }
+
+    #[test]
+    fn deleting_another_branch_keeps_the_active_path() {
+        let mut conversation = Conversation::new(ConversationMeta { id: 1, ..Default::default() });
+        for (id, parent) in [(1, None), (2, Some(1)), (3, Some(1))] {
+            add_node(&mut conversation, node_with(id, parent, "a", None));
+        }
+        conversation.meta.active_leaf = Some(3);
+        remove_subtree(&mut conversation, 2, 99).unwrap();
+        assert_eq!(conversation.meta.active_leaf, Some(3));
+        assert!(remove_subtree(&mut conversation, 42, 99).unwrap_err().contains("not found"));
     }
 
     #[test]
