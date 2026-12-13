@@ -182,7 +182,7 @@ answers); paste your own to change how the assistant behaves.
 
 On first launch OpenYoke asks you to choose a **storage folder**. Your conversations (full history and branch structure) and settings are saved there as JSON, so nothing is lost between sessions.
 
-- **Your data**: in the folder you pick, one JSON file per conversation (`conversations/<id>.json`), an `index.json` that lists them (rebuilt from those files if it's ever lost), and `settings.json`.
+- **Your data**: in the folder you pick, one JSON file per conversation (`conversations/<id>.json`), an `index.json` that lists them (rebuilt from those files if it's ever lost), and `settings.json`. A folder from an older version (a single `conversations.json`) is converted the first time OpenYoke opens it, and the original file is kept in `backup/`.
 - **A tiny pointer**: a `config.json` in the OS app-data dir remembers *where* your folder is — the only thing stored outside it.
 - **Model weights** are managed by Ollama in `~/.ollama/`, not by OpenYoke.
 

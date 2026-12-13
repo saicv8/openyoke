@@ -21,6 +21,8 @@ pub struct StorageStatus {
     pub path: String,
     pub valid: bool,
     pub message: String,
+    /// Something the user should be told once, such as a finished upgrade.
+    pub notice: String,
 }
 
 /// Path to the pointer file in the default app-data dir.
@@ -88,6 +90,7 @@ pub fn status(app: &AppHandle) -> Result<StorageStatus, String> {
             path: String::new(),
             valid: false,
             message: String::new(),
+            notice: String::new(),
         }),
         Some(dir) => {
             let path = dir.to_string_lossy().to_string();
@@ -97,12 +100,14 @@ pub fn status(app: &AppHandle) -> Result<StorageStatus, String> {
                     path,
                     valid: true,
                     message: String::new(),
+                    notice: String::new(),
                 }),
                 Err(message) => Ok(StorageStatus {
                     configured: true,
                     path,
                     valid: false,
                     message,
+                    notice: String::new(),
                 }),
             }
         }

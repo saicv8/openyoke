@@ -34,10 +34,11 @@ async function saveStorageDir() {
   const path = storageInput.value.trim();
   storageError.textContent = '';
   try {
-    const saved = await invoke('set_storage_dir', { path });
-    storagePathInput.value = saved;
+    await invoke('set_storage_dir', { path });
     hideStorageModal();
-    await loadEverything();
+    // Check the folder the way startup does, so one from an older version is
+    // upgraded before it's read (or the modal comes back saying why it can't be).
+    await boot();
   } catch (error) {
     storageError.textContent = String(error);
   }
@@ -56,6 +57,7 @@ export async function boot() {
     return;
   }
   storagePathInput.value = status.path;
+  state.storageNotice = status.notice || '';
   await loadEverything();
 }
 
@@ -63,10 +65,12 @@ async function loadEverything() {
   await loadSettings();
   await fetchModels();
   await loadConversations();
-  // fetchModels' status line gets overwritten by the steps after it, so a
-  // warning about the saved model going missing is re-asserted last — it
-  // matters more than "Conversation N created."
-  if (state.modelWarning) statusDiv.textContent = state.modelWarning;
+  // The steps above each overwrite the status line, so anything the user must
+  // see once (a finished upgrade, the saved model going missing) is said last:
+  // it matters more than "Conversation N created."
+  const notes = [state.storageNotice, state.modelWarning].filter(Boolean);
+  if (notes.length) statusDiv.textContent = notes.join(' ');
+  state.storageNotice = '';
 }
 
 storageSaveButton.addEventListener('click', saveStorageDir);
