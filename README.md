@@ -166,7 +166,8 @@ being one question + answer.
 The **🌐 Web** toggle in the composer is on by default. When it's on, OpenYoke
 searches the web for your question and feeds the results — with sources — into the
 prompt. This works with **any** model, including local ones, so an offline model
-can still answer with current information. Toggle it off for a plain answer.
+can still answer with current information. The sources are saved with the answer,
+numbered the way it cites them. Toggle it off for a plain answer.
 
 ### 6. Tune the system prompt (optional)
 

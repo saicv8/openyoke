@@ -74,7 +74,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 - 📋 Attachments stored by content hash.
 - ✅ One-time v1 → v2 migration with a backup; a corrupt file aborts and is never overwritten.
 - 📋 Nodes are saved as they stream, so quitting mid-answer keeps the partial reply.
-- 📋 Keep web-search sources on the node, so they can be shown as citations.
+- ✅ Keep web-search sources on the node, so they can be shown as citations.
 
 ### Epic: Provider seam and control over a running generation
 **Outcome:** no generation you can't stop, no answer you can't redo, and adding a provider is one file and a conformance test.

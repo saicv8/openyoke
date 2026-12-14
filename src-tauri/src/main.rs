@@ -30,7 +30,7 @@ use tauri::{AppHandle, State};
 /// across an `.await`.
 type WriteLock = Mutex<()>;
 
-use model::{Conversation, ConversationMeta, ConversationPatch, Node, NodeOptions, NodeStatus, Part};
+use model::{Citation, Conversation, ConversationMeta, ConversationPatch, Node, NodeOptions, NodeStatus, Part};
 use ollama::PullProgress;
 use storage::{write_atomic, StorageStatus};
 use store::{Listing, Store};
@@ -387,24 +387,26 @@ async fn create_node(
     // injects their text into the prompt we SEND, while the node still stores
     // the user's ORIGINAL question. This is provider-agnostic, so it works for
     // local and cloud models alike. Any failure along the way degrades
-    // gracefully to a normal (unaugmented) prompt.
-    let effective_question = if web_search {
+    // gracefully to a normal (unaugmented) prompt. The sources the model was
+    // shown are kept with the node, numbered as the prompt numbered them.
+    let (effective_question, citations) = if web_search {
         // Ask the model to turn the question into a search query first. Feeding
         // the raw question to a search engine buries the few terms that matter
         // under a paragraph of prose and returns generic results.
         let query = build_search_query(&base_url, &model, &settings, &question).await;
         let results = search::search_and_retrieve(&query, &question).await;
         if results.is_empty() {
-            question.clone()
+            (question.clone(), Vec::new())
         } else {
-            format!(
+            let prompt = format!(
                 "{}Answer the following using the results above where relevant:\n\n{}",
                 search::format_context(&results),
                 question
-            )
+            );
+            (prompt, search::citations(&results))
         }
     } else {
-        question.clone()
+        (question.clone(), Vec::new())
     };
     let messages = tree::build_chat_messages(&path, &effective_question);
 
@@ -448,6 +450,7 @@ async fn create_node(
         model,
         answer,
         NodeOptions { web_search },
+        citations,
         (x, y),
         now_ms(),
     );
@@ -456,9 +459,9 @@ async fn create_node(
     Ok(node)
 }
 
-/// The node for a finished reply. A reply that ended before the model was
-/// done keeps its text but is marked truncated, with the reason, so it isn't
-/// shown as a complete answer.
+/// The node for a finished reply, with the web sources it was given. A reply
+/// that ended before the model was done keeps its text but is marked
+/// truncated, with the reason, so it isn't shown as a complete answer.
 #[allow(clippy::too_many_arguments)]
 fn build_node(
     id: u64,
@@ -467,6 +470,7 @@ fn build_node(
     model: String,
     reply: sse::Completion,
     options: NodeOptions,
+    citations: Vec<Citation>,
     (x, y): (f64, f64),
     now: u64,
 ) -> Node {
@@ -482,6 +486,7 @@ fn build_node(
         question,
         parts: vec![Part::Text { text: reply.text }],
         status,
+        citations,
         options,
         x,
         y,
@@ -811,7 +816,7 @@ mod tests {
     }
 
     fn node_with(id: u64, parent: Option<u64>, text: &str, cutoff: Option<&str>) -> Node {
-        build_node(id, parent, "q".into(), "ollama:m".into(), reply(text, cutoff), NodeOptions::default(), (1.0, 2.0), 50)
+        build_node(id, parent, "q".into(), "ollama:m".into(), reply(text, cutoff), NodeOptions::default(), Vec::new(), (1.0, 2.0), 50)
     }
 
     #[test]
@@ -823,6 +828,7 @@ mod tests {
             "anthropic:claude".into(),
             reply("because", None),
             NodeOptions { web_search: true },
+            vec![Citation { n: 1, title: "Why".into(), url: "https://why.example/".into() }],
             (10.0, 20.0),
             1_000,
         );
@@ -834,7 +840,13 @@ mod tests {
         assert_eq!(node.answer, "because");
         assert_eq!(node.status, NodeStatus::Complete);
         assert!(node.options.web_search);
+        assert_eq!(node.citations, vec![Citation { n: 1, title: "Why".into(), url: "https://why.example/".into() }]);
         assert_eq!((node.x, node.y, node.created_at), (10.0, 20.0, 1_000));
+    }
+
+    #[test]
+    fn a_node_without_web_search_has_no_citations() {
+        assert!(node_with(1, None, "a", None).citations.is_empty());
     }
 
     #[test]
