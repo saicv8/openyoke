@@ -23,6 +23,8 @@ use futures_util::future::join_all;
 use regex::Regex;
 use serde::Serialize;
 
+use crate::model::Citation;
+
 const ENDPOINT: &str = "https://html.duckduckgo.com/html/";
 const UA: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)";
@@ -167,6 +169,21 @@ async fn fetch_text(url: &str) -> Result<String, String> {
     Ok(extract_text(&body))
 }
 
+/// The `[n]` a result is cited by: its 1-based position in the list.
+fn source_number(index: usize) -> u32 {
+    u32::try_from(index + 1).unwrap_or(u32::MAX)
+}
+
+/// The sources an answer was given, numbered exactly as `format_context`
+/// numbers them in the prompt, so an `[n]` in the answer finds its source.
+pub fn citations(results: &[SearchResult]) -> Vec<Citation> {
+    results
+        .iter()
+        .enumerate()
+        .map(|(i, r)| Citation { n: source_number(i), title: r.title.clone(), url: r.url.clone() })
+        .collect()
+}
+
 /// Format results as a prompt block injected ahead of the user's question.
 /// Page text is included where we have it, snippets where we don't.
 pub fn format_context(results: &[SearchResult]) -> String {
@@ -177,7 +194,7 @@ pub fn format_context(results: &[SearchResult]) -> String {
     );
     let mut budget = TOTAL_CHAR_CAP;
     for (i, r) in results.iter().enumerate() {
-        out.push_str(&format!("[{}] {} — {}\n", i + 1, r.title, r.url));
+        out.push_str(&format!("[{}] {} — {}\n", source_number(i), r.title, r.url));
         if r.content.is_empty() {
             // No page text: the snippet is the only grounding available, and
             // saying so keeps the model from treating a blurb as a full read.
@@ -426,6 +443,31 @@ mod tests {
         let ctx = format_context(&[result("u", "s", "")]);
         assert!(ctx.contains("[1] T — u"));
         assert!(ctx.contains("cite sources"));
+    }
+
+    /// The saved sources must carry the same numbers the model was shown, or
+    /// an `[n]` in the answer would point at the wrong page.
+    #[test]
+    fn citations_match_the_numbers_in_the_prompt() {
+        let results = vec![
+            SearchResult { title: "First".into(), ..result("https://a.example/", "s", "page a") },
+            // A page that couldn't be fetched is still shown to the model, so
+            // it is still a source.
+            SearchResult { title: "Second".into(), ..result("https://b.example/", "s", "") },
+        ];
+        let cited = citations(&results);
+        assert_eq!(
+            cited,
+            vec![
+                Citation { n: 1, title: "First".into(), url: "https://a.example/".into() },
+                Citation { n: 2, title: "Second".into(), url: "https://b.example/".into() },
+            ]
+        );
+        let ctx = format_context(&results);
+        for c in &cited {
+            assert!(ctx.contains(&format!("[{}] {} — {}", c.n, c.title, c.url)));
+        }
+        assert!(citations(&[]).is_empty());
     }
 
     #[test]

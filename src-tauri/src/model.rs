@@ -422,6 +422,7 @@ mod tests {
         assert_eq!(node["parts"][3], json!({ "type": "text", "text": "first" }));
         assert_eq!(node["options"], json!({ "webSearch": true }));
         assert_eq!(node["usage"], json!({ "inputTokens": 10, "outputTokens": 20 }));
+        assert_eq!(node["citations"], json!([{ "n": 1, "title": "Example", "url": "https://example.com" }]));
     }
 
     #[test]
