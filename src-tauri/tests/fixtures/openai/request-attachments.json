@@ -1,0 +1,28 @@
+{
+  "model": "test-model",
+  "stream": true,
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "What's in these?"
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "data:image/png;base64,aW1hZ2U="
+          }
+        },
+        {
+          "type": "file",
+          "file": {
+            "filename": "notes.pdf",
+            "file_data": "data:application/pdf;base64,cGRm"
+          }
+        }
+      ]
+    }
+  ]
+}

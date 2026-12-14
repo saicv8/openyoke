@@ -1,0 +1,22 @@
+{
+  "model": "test-model",
+  "messages": [
+    {
+      "role": "system",
+      "content": "Be brief."
+    },
+    {
+      "role": "user",
+      "content": "Hi"
+    },
+    {
+      "role": "assistant",
+      "content": "Hello! How can I help?"
+    },
+    {
+      "role": "user",
+      "content": "What's 2 + 2?"
+    }
+  ],
+  "stream": true
+}

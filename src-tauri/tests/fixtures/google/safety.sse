@@ -1,0 +1,4 @@
+data: {"candidates":[{"index":0,"content":{"parts":[{"text":"I can"}],"role":"model"}}],"modelVersion":"gemini-2.0-flash"}
+
+data: {"candidates":[{"index":0,"finishReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","probability":"HIGH"}]}],"modelVersion":"gemini-2.0-flash"}
+

@@ -38,7 +38,7 @@ The base the rest of this builds on:
 
 - ✅ Branching conversation graph — free-drag canvas, pan/zoom, saved node positions, branch from any node.
 - ✅ Context isolation enforced in `src-tauri/src/tree.rs`, not in the UI.
-- ✅ Streaming responses over Tauri channels (`sse.rs`).
+- ✅ Streaming responses over Tauri channels (`stream.rs`).
 - ✅ In-app Ollama model management — live catalog, pull with progress, delete.
 - ✅ Bring-your-own-key cloud models: Anthropic, OpenAI-compatible (OpenRouter, Groq, …), Google Gemini.
 - ✅ Web search for any model via DuckDuckGo + URL retrieval, with citations.
@@ -80,14 +80,14 @@ The Claude-style shell, on top of foundations that make every later feature chea
 **Outcome:** no generation you can't stop, no answer you can't redo, and adding a provider is one file and a conformance test.
 *Principle 3 — the graph is the product.* · `area: streaming` · [#30](https://github.com/saicv8/OpenYoke/issues/30)
 
-- 📋 One `Provider` trait for list / capabilities / stream, with a shared, normalized stream-event and error contract.
-- 📋 A conformance suite every provider must pass (recorded stream fixtures, golden request bodies).
+- ✅ One `Provider` trait for list / capabilities / stream, with a shared, normalized stream-event and error contract.
+- ✅ A conformance suite every provider must pass (recorded stream fixtures, golden request bodies).
 - 📋 **Stop** cancels an in-flight stream and keeps the partial output.
 - 📋 Regenerate an answer — as a sibling node, so the original survives (optionally with another model).
 - 📋 Edit a question and re-ask it as a new branch from the same parent.
 - 📋 Per-node error state with a one-click retry (network, bad key, model gone).
 - 📋 Model capabilities (vision, tools, thinking, context window) from each provider — for Ollama, from `/api/show`.
-- 📋 Document "how to add a provider" in CONTRIBUTING.
+- ✅ Document "how to add a provider" in CONTRIBUTING.
 
 ### Epic: Claude-style shell and design system
 **Outcome:** OpenYoke looks and feels like a polished chat app, with the graph one glance away.

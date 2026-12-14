@@ -1,21 +1,70 @@
-//! All communication with the Ollama HTTP API lives here.
-//!
-//! This module is the single seam between OpenYoke and its model backend. When
-//! a second backend (an embedded engine, a cloud endpoint) is added, promote
-//! these free functions to a `ModelProvider` trait with one impl per backend —
-//! the call sites in `main.rs` won't need to change shape.
+//! Ollama provider, and everything else OpenYoke asks of Ollama: listing,
+//! downloading and deleting local models.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
+use tokio_util::sync::CancellationToken;
+
+use super::{ChatRequest, Content, Message, Provider, Sink};
+use crate::model::Usage;
+use crate::stream::{self, Ending, Framing, StopReason, StreamEvent};
 
 fn normalize(base_url: &str) -> String {
     base_url.trim_end_matches('/').to_string()
+}
+
+pub struct Ollama {
+    base_url: String,
+}
+
+impl Ollama {
+    pub fn new(base_url: &str) -> Self {
+        Ollama { base_url: normalize(base_url) }
+    }
+}
+
+impl Provider for Ollama {
+    fn id(&self) -> &'static str {
+        "ollama"
+    }
+
+    fn label(&self) -> &'static str {
+        "Ollama (local)"
+    }
+
+    fn list_models(&self) -> BoxFuture<'_, Result<Vec<String>, String>> {
+        Box::pin(async move { list_models(&self.base_url).await.map(|models| model_names(&models)) })
+    }
+
+    /// Streamed as NDJSON, one object per line. No total timeout: a long reply
+    /// may legitimately take minutes to generate.
+    fn stream<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+        sink: &'a mut Sink<'_>,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Ending, String>> {
+        Box::pin(async move {
+            let body = request_body(request, max_context(&self.base_url, &request.model).await)?;
+            let http = stream::streaming_client()?.post(format!("{}/api/chat", self.base_url)).json(&body);
+            let Some(response) = stream::send(http, cancel).await? else {
+                return Ok(Ending::Cancelled);
+            };
+            if !response.status().is_success() {
+                let status = response.status();
+                let text = response.text().await.unwrap_or_default();
+                return Err(format!("Chat failed ({status}): {text}"));
+            }
+            stream::read(response.bytes_stream(), Framing::Ndjson, decoder(), sink, cancel).await
+        })
+    }
 }
 
 // --- Context window sizing ---------------------------------------------------
@@ -120,27 +169,6 @@ pub struct PullProgress {
     pub error: Option<String>,
 }
 
-/// One streamed piece of an assistant reply, delivered to the frontend over a
-/// Tauri channel so the UI can render tokens as they arrive.
-///
-/// `error` rides on the final chunk and is set only when the reply ended early
-/// — the frontend uses it to say so rather than presenting a half-written
-/// answer as finished.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatChunk {
-    pub content: String,
-    pub done: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-impl ChatChunk {
-    pub fn text(content: String) -> Self {
-        ChatChunk { content, done: false, error: None }
-    }
-}
-
 // --- Pure helpers (unit-tested below) ---------------------------------------
 
 /// Shape Ollama's `/api/tags` payload into `{ name, size }` entries.
@@ -157,13 +185,14 @@ pub fn parse_models(payload: &Value) -> Value {
     json!({ "models": models })
 }
 
-/// Pull the assistant text out of Ollama's `/api/chat` response.
-pub fn extract_chat_content(data: &Value) -> String {
-    data.get("message")
-        .and_then(|m| m.get("content"))
-        .and_then(|c| c.as_str())
-        .unwrap_or("")
-        .to_string()
+/// The model names from a `parse_models` listing.
+fn model_names(models: &Value) -> Vec<String> {
+    models["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["name"].as_str().map(String::from))
+        .collect()
 }
 
 /// Convert one streamed NDJSON line from `/api/pull` into a `PullProgress`.
@@ -207,108 +236,100 @@ pub async fn list_models(base_url: &str) -> Result<Value, String> {
     }
 }
 
-/// Why a finished Ollama reply stopped, from the terminal NDJSON line. `length`
-/// means generation ran into the context window rather than finishing — the
-/// answer breaks off mid-sentence, so the user needs to be told.
-pub fn cutoff_reason(done_reason: Option<&str>) -> Option<String> {
-    match done_reason {
-        Some("length") => Some("the model ran out of room in its context window".to_string()),
-        _ => None,
-    }
-}
-
-/// Multi-turn chat, STREAMED. `messages` is a caller-assembled array of
-/// `{ "role", "content" }` objects (built in `tree::build_chat_messages` so the
-/// context-isolation invariant is enforced in the backend). Each NDJSON line
-/// from Ollama carries a token delta, which is forwarded over `channel` and
-/// accumulated. Returns the full assistant text once the stream completes,
-/// along with a reason if it ended early.
-///
-/// No total timeout: a long reply may legitimately take minutes to generate.
-pub async fn chat_stream(
-    base_url: &str,
-    model: &str,
-    system: &str,
-    messages: &[Value],
-    channel: &Channel<ChatChunk>,
-) -> Result<crate::sse::Completion, String> {
-    let url = format!("{}/api/chat", normalize(base_url));
-    let num_ctx = choose_num_ctx(system, messages, max_context(base_url, model).await);
-    let payload = json!({
-        "model": model,
-        "messages": crate::sse::with_system(system, messages),
+/// The `/api/chat` body. The system prompt goes inline, as the first message.
+fn request_body(request: &ChatRequest, model_max: u64) -> Result<Value, String> {
+    let messages = request.messages.iter().map(message).collect::<Result<Vec<_>, _>>()?;
+    let num_ctx = choose_num_ctx(&request.system, &messages, model_max);
+    Ok(json!({
+        "model": request.model,
+        "messages": super::with_system(&request.system, messages),
         "stream": true,
         // Without this Ollama truncates the prompt and the thread loses its
         // history. See the context-window notes at the top of this module.
         "options": { "num_ctx": num_ctx },
-    });
+    }))
+}
 
-    let response = crate::sse::streaming_client()?
-        .post(&url)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        return Err(format!("Chat failed ({status}): {text}"));
-    }
-
-    let mut stream = response.bytes_stream();
-    let mut buffer: Vec<u8> = Vec::new();
-    let mut full = String::new();
-    let mut cutoff: Option<String> = None;
-    let mut finished = false;
-
-    'read: while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| e.to_string())?;
-        buffer.extend_from_slice(&chunk);
-
-        // Ollama streams one JSON object per line.
-        while let Some(newline) = buffer.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = buffer.drain(..=newline).collect();
-            let trimmed = &line[..line.len() - 1];
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(value) = serde_json::from_slice::<Value>(trimmed) {
-                if let Some(error) = value.get("error").and_then(|e| e.as_str()) {
-                    return Err(error.to_string());
-                }
-                let delta = extract_chat_content(&value); // reuse: reads message.content
-                if !delta.is_empty() {
-                    full.push_str(&delta);
-                    channel.send(ChatChunk::text(delta)).map_err(|e| e.to_string())?;
-                }
-                // The terminal line. Without checking it, a stream that dies
-                // partway reads exactly like a completed answer.
-                if value.get("done").and_then(Value::as_bool).unwrap_or(false) {
-                    finished = true;
-                    cutoff = cutoff_reason(value.get("done_reason").and_then(|r| r.as_str()));
-                    break 'read;
-                }
+/// One message: its text as `content`, and its images, if any, as `images`.
+/// Ollama has no way to take a document; one should arrive here as text.
+fn message(message: &Message) -> Result<Value, String> {
+    let mut text = Vec::new();
+    let mut images = Vec::new();
+    for content in &message.content {
+        match content {
+            Content::Text(t) => text.push(t.as_str()),
+            Content::Image { data, .. } => images.push(data.as_str()),
+            Content::Document { name, .. } => {
+                return Err(format!("Ollama models can't read documents, so {name} can't be sent as one."))
             }
         }
     }
-
-    // Flush a trailing line that wasn't newline-terminated.
-    if !finished && !buffer.is_empty() {
-        if let Ok(value) = serde_json::from_slice::<Value>(&buffer) {
-            let delta = extract_chat_content(&value);
-            if !delta.is_empty() {
-                full.push_str(&delta);
-                let _ = channel.send(ChatChunk::text(delta));
-            }
-            if value.get("done").and_then(Value::as_bool).unwrap_or(false) {
-                finished = true;
-                cutoff = cutoff_reason(value.get("done_reason").and_then(|r| r.as_str()));
-            }
-        }
+    let mut value = json!({ "role": message.role.as_str(), "content": text.join("\n\n") });
+    if !images.is_empty() {
+        value["images"] = json!(images);
     }
+    Ok(value)
+}
 
-    crate::sse::finish(full, crate::sse::dropped_if_unfinished(finished, cutoff), channel)
+/// Decode `/api/chat` lines.
+pub(super) fn decoder() -> impl FnMut(&Value) -> Vec<StreamEvent> {
+    // Ollama says "stop" whether or not the reply was tool calls, so count them.
+    let mut calls = 0usize;
+    move |value: &Value| {
+        if let Some(error) = value["error"].as_str() {
+            return vec![StreamEvent::Failed(error.to_string())];
+        }
+        let message = &value["message"];
+        let mut events = Vec::new();
+        if let Some(thinking) = message["thinking"].as_str() {
+            events.push(StreamEvent::ThinkingDelta(thinking.to_string()));
+        }
+        if let Some(text) = message["content"].as_str() {
+            events.push(StreamEvent::TextDelta(text.to_string()));
+        }
+        for call in message["tool_calls"].as_array().into_iter().flatten() {
+            calls += 1;
+            events.push(tool_call(call, calls));
+        }
+        // The terminal line. Without checking it, a stream that dies partway
+        // reads exactly like a completed answer.
+        if value["done"] == true {
+            let count = |key: &str| value[key].as_u64();
+            let usage = Usage {
+                input_tokens: count("prompt_eval_count"),
+                output_tokens: count("eval_count"),
+            };
+            if usage != Usage::default() {
+                events.push(StreamEvent::Usage(usage));
+            }
+            let reason = match value["done_reason"].as_str() {
+                // Generation ran into the context window rather than
+                // finishing: the answer breaks off mid-sentence.
+                Some("length") => StopReason::ContextWindow,
+                _ if calls > 0 => StopReason::ToolUse,
+                _ => StopReason::EndTurn,
+            };
+            events.push(StreamEvent::Done(reason));
+        }
+        events
+    }
+}
+
+/// One of `message.tool_calls`. Its arguments are an object; older servers
+/// sent them as a JSON string.
+fn tool_call(call: &Value, number: usize) -> StreamEvent {
+    let function = &call["function"];
+    let name = function["name"].as_str().unwrap_or_default().to_string();
+    let input = match &function["arguments"] {
+        Value::Null => json!({}),
+        Value::String(raw) => match serde_json::from_str(raw) {
+            Ok(input) => input,
+            Err(_) => return StreamEvent::Failed(format!("the arguments for {name} weren't valid JSON")),
+        },
+        input => input.clone(),
+    };
+    let id = call["id"].as_str().map_or_else(|| format!("call_{number}"), String::from);
+    StreamEvent::ToolCall { id, name, input }
 }
 
 pub async fn delete_model(base_url: &str, model: &str) -> Result<Value, String> {
@@ -399,6 +420,7 @@ pub async fn pull_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::conformance::{self, fixture};
 
     fn msgs(contents: &[&str]) -> Vec<Value> {
         contents.iter().map(|c| json!({ "role": "user", "content": c })).collect()
@@ -475,7 +497,7 @@ mod tests {
         ];
 
         let chosen = choose_num_ctx(system, &messages, max_context(base, model).await);
-        let sent = crate::sse::with_system(system, &messages);
+        let sent = super::super::with_system(system, messages.clone());
 
         // How many prompt tokens Ollama actually processed, with and without
         // our sizing. Comparing the two is the proof; a fixed threshold would
@@ -526,24 +548,99 @@ mod tests {
         assert_eq!(parse_models(&json!({})), json!({ "models": [] }));
     }
 
-    #[test]
-    fn extract_chat_content_reads_message() {
-        let data = json!({ "message": { "role": "assistant", "content": "hi" } });
-        assert_eq!(extract_chat_content(&data), "hi");
+    fn replay(name: &str) -> (Vec<StreamEvent>, Result<Ending, String>) {
+        conformance::replay(&fixture("ollama", name), Framing::Ndjson, decoder)
     }
 
     #[test]
-    fn extract_chat_content_defaults_to_empty() {
-        assert_eq!(extract_chat_content(&json!({})), "");
+    fn streams_text_and_usage() {
+        let (events, ending) = replay("text.ndjson");
+        assert_eq!(conformance::text(&events), "Hello, it's nice to meet you.");
+        assert_eq!(
+            events.last(),
+            Some(&StreamEvent::Usage(Usage { input_tokens: Some(31), output_tokens: Some(10) }))
+        );
+        assert_eq!(ending, Ok(Ending::Done(StopReason::EndTurn)));
     }
 
     /// Running out of context stops generation mid-sentence. A normal stop
     /// must not be reported the same way.
     #[test]
-    fn cutoff_reason_flags_only_a_length_stop() {
-        assert!(cutoff_reason(Some("length")).is_some());
-        assert!(cutoff_reason(Some("stop")).is_none());
-        assert!(cutoff_reason(None).is_none());
+    fn a_length_stop_is_a_cutoff() {
+        let (events, ending) = replay("length.ndjson");
+        assert_eq!(conformance::text(&events), "The lighthouse stood tall and");
+        let ending = ending.unwrap();
+        assert_eq!(ending, Ending::Done(StopReason::ContextWindow));
+        assert_eq!(ending.cutoff().as_deref(), Some("the model ran out of room in its context window"));
+    }
+
+    #[test]
+    fn a_tool_call_ends_as_tool_use() {
+        let (events, ending) = replay("tool-call.ndjson");
+        assert_eq!(
+            conformance::tool_calls(&events),
+            vec![("call_3o1q00jg".to_string(), "get_weather".to_string(), json!({ "city": "Paris" }))]
+        );
+        assert_eq!(ending, Ok(Ending::Done(StopReason::ToolUse)));
+    }
+
+    /// An error mid-answer keeps the answer so far, like every other provider.
+    #[test]
+    fn a_mid_stream_error_keeps_the_text_so_far() {
+        let (events, ending) = replay("error.ndjson");
+        assert_eq!(conformance::text(&events), "The answer is");
+        let error = "an error was encountered while running the model: unexpected EOF";
+        assert_eq!(ending, Ok(Ending::Broken(error.into())));
+    }
+
+    #[test]
+    fn thinking_is_kept_apart_from_the_answer() {
+        let (events, ending) = replay("thinking.ndjson");
+        assert_eq!(conformance::thinking(&events), "The user wants a greeting.");
+        assert_eq!(conformance::text(&events), "Hello!");
+        assert_eq!(ending, Ok(Ending::Done(StopReason::EndTurn)));
+    }
+
+    #[test]
+    fn tool_arguments_sent_as_a_string_are_parsed() {
+        let call = json!({ "function": { "name": "f", "arguments": "{\"a\":1}" } });
+        let expected = StreamEvent::ToolCall { id: "call_2".into(), name: "f".into(), input: json!({ "a": 1 }) };
+        assert_eq!(tool_call(&call, 2), expected);
+        let bad = json!({ "function": { "name": "f", "arguments": "{" } });
+        assert!(matches!(tool_call(&bad, 1), StreamEvent::Failed(_)));
+    }
+
+    #[test]
+    fn golden_request_body() {
+        let golden = |name: &str| serde_json::from_slice::<Value>(&fixture("ollama", name)).unwrap();
+        assert_eq!(request_body(&conformance::request(), 131_072), Ok(golden("request.json")));
+        let images_only = ChatRequest {
+            messages: vec![Message {
+                role: super::super::Role::User,
+                content: conformance::request_with_attachments().messages[0]
+                    .content
+                    .iter()
+                    .filter(|c| !matches!(c, Content::Document { .. }))
+                    .cloned()
+                    .collect(),
+            }],
+            ..conformance::request_with_attachments()
+        };
+        assert_eq!(request_body(&images_only, 131_072), Ok(golden("request-attachments.json")));
+    }
+
+    /// Never dropped quietly: a document Ollama can't take is an error.
+    #[test]
+    fn a_document_is_refused_not_dropped() {
+        let error = request_body(&conformance::request_with_attachments(), 131_072).unwrap_err();
+        assert!(error.contains("notes.pdf"), "{error}");
+    }
+
+    #[test]
+    fn model_names_come_from_the_listing() {
+        let listing = parse_models(&json!({ "models": [{ "name": "a" }, { "name": "b:1b" }] }));
+        assert_eq!(model_names(&listing), vec!["a", "b:1b"]);
+        assert!(model_names(&json!({ "models": [], "message": "unreachable" })).is_empty());
     }
 
     #[test]

@@ -1,0 +1,20 @@
+{
+  "model": "test-model",
+  "max_tokens": 64000,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Hi"
+    },
+    {
+      "role": "assistant",
+      "content": "Hello! How can I help?"
+    },
+    {
+      "role": "user",
+      "content": "What's 2 + 2?"
+    }
+  ],
+  "stream": true,
+  "system": "Be brief."
+}
