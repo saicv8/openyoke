@@ -1,0 +1,24 @@
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "What's in these?"
+        },
+        {
+          "inlineData": {
+            "mimeType": "image/png",
+            "data": "aW1hZ2U="
+          }
+        },
+        {
+          "inlineData": {
+            "mimeType": "application/pdf",
+            "data": "cGRm"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -11,9 +11,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde_json::{json, Value};
-
 use crate::model::Node;
+use crate::providers::Message;
 
 /// Next node id = max(existing ids) + 1. NOT len()+1 — deletions shrink the
 /// list, and a length-based id would recycle a live id after a subtree delete,
@@ -61,17 +60,17 @@ pub fn ancestor_path(nodes: &[Node], parent_id: Option<u64>) -> Vec<&Node> {
     chain
 }
 
-/// Flatten the ancestor path into Ollama chat messages, then append the new
-/// question as the final user turn. Every ancestor emits BOTH a user turn
-/// (question) and an assistant turn (answer), even when empty, so the strict
-/// user/assistant alternation Ollama expects is never broken.
-pub fn build_chat_messages(path: &[&Node], new_question: &str) -> Vec<Value> {
+/// Flatten the ancestor path into chat messages, then append the new question
+/// as the final user turn. Every ancestor emits BOTH a user turn (question)
+/// and an assistant turn (answer), even when empty, so the strict
+/// user/assistant alternation the providers expect is never broken.
+pub fn build_chat_messages(path: &[&Node], new_question: &str) -> Vec<Message> {
     let mut messages = Vec::with_capacity(path.len() * 2 + 1);
     for node in path {
-        messages.push(json!({ "role": "user", "content": node.question }));
-        messages.push(json!({ "role": "assistant", "content": node.answer }));
+        messages.push(Message::user(&node.question));
+        messages.push(Message::assistant(&node.answer));
     }
-    messages.push(json!({ "role": "user", "content": new_question }));
+    messages.push(Message::user(new_question));
     messages
 }
 
@@ -240,7 +239,7 @@ mod tests {
     #[test]
     fn build_chat_messages_empty_path_single_turn() {
         let messages = build_chat_messages(&[], "hi");
-        assert_eq!(messages, vec![json!({ "role": "user", "content": "hi" })]);
+        assert_eq!(messages, vec![Message::user("hi")]);
     }
 
     #[test]
@@ -251,11 +250,11 @@ mod tests {
         assert_eq!(
             messages,
             vec![
-                json!({ "role": "user", "content": "q1" }),
-                json!({ "role": "assistant", "content": "a1" }),
-                json!({ "role": "user", "content": "q2" }),
-                json!({ "role": "assistant", "content": "a2" }),
-                json!({ "role": "user", "content": "q3" }),
+                Message::user("q1"),
+                Message::assistant("a1"),
+                Message::user("q2"),
+                Message::assistant("a2"),
+                Message::user("q3"),
             ]
         );
     }
@@ -266,8 +265,8 @@ mod tests {
         let path: Vec<&Node> = nodes.iter().collect();
         let messages = build_chat_messages(&path, "next");
         assert_eq!(messages.len(), 3); // empty question + empty answer + new question
-        assert_eq!(messages[0], json!({ "role": "user", "content": "" }));
-        assert_eq!(messages[1], json!({ "role": "assistant", "content": "" }));
+        assert_eq!(messages[0], Message::user(""));
+        assert_eq!(messages[1], Message::assistant(""));
     }
 
     #[test]

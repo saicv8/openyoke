@@ -164,7 +164,10 @@ doesn't use `eval` or `new Function`: `script-src 'self'` blocks both.
   module; each file in `static/js/` owns one part of the page.
 - `src-tauri/src/` — the Rust backend:
   - `tree.rs` — pure branching-tree logic + the context-isolation walk (well covered by tests).
-  - `ollama.rs` — the single seam to the Ollama API.
+  - `providers/` — one file per model provider (Ollama, Anthropic, OpenAI-compatible, Gemini),
+    all behind the `Provider` trait in `providers/mod.rs`. `ollama.rs` also downloads and
+    deletes local models.
+  - `stream.rs` — reads every provider's streamed reply the same way, and stops it on cancel.
   - `model.rs` — the typed conversation and node format on disk (camelCase JSON; every
     new field needs `#[serde(default)]` so older files still load).
   - `store.rs` — one file per conversation plus a rebuildable `index.json`.
@@ -176,6 +179,38 @@ doesn't use `eval` or `new Function`: `script-src 'self'` blocks both.
   - `main.rs` — Tauri commands.
 - `scripts/vendor.mjs` — copies pinned third-party code into `static/vendor/` and fonts into
   `static/fonts/` (see [Third-party libraries and fonts](#third-party-libraries-and-fonts)).
+
+## How to add a provider
+
+A provider is one file in `src-tauri/src/providers/`, plus its fixtures. Use
+`openai.rs` as the model: it is the shortest complete one.
+
+1. **Implement `Provider`** (`providers/mod.rs`):
+   - `id()` is the prefix in a model reference (`myprovider:some-model`).
+   - `label()` is its heading in the model picker.
+   - `list_models()` lists models; `fallback_models()` is what to offer if that fails.
+   - `stream(request, sink, cancel)` sends the request and returns
+     `stream::read(response.bytes_stream(), framing, decoder(), sink, cancel)`.
+     Use `stream::send` for the request, so cancelling works before the first byte
+     too, and `stream::streaming_client()` for the client.
+2. **Encode the request.** Put it in a pure `request_body(&ChatRequest) -> Value` so it
+   can be checked against a golden file. Send text-only messages in the API's simplest
+   form, and map `Content::Image` and `Content::Document` to its own parts. If it can't
+   take a part, return an error rather than drop it.
+3. **Decode the stream.** `decoder()` returns a closure that turns one line's JSON
+   into `StreamEvent`s: text, thinking, whole tool calls, usage, and `Done(StopReason)`
+   when the provider says the reply is over. Report mid-stream errors as `Failed`.
+   Don't decide what a missing ending means: the shared reader reports that as a
+   dropped connection.
+4. **Register it** in `provider_for` and `configured` in `providers/mod.rs`, with its
+   setting (usually an API key) in `Settings` in `main.rs`.
+5. **Add fixtures** in `src-tauri/tests/fixtures/<provider>/` (see the README there):
+   a plain answer, a reply cut off by a limit, a mid-stream error and a tool call, plus
+   `request.json` and `request-attachments.json`. Test them with
+   `conformance::replay`, and add the provider to
+   `every_provider_reports_a_stream_cut_short_as_dropped` in `providers/conformance.rs`.
+6. **Add a `live_*` test** there too, so anyone with a key can check it against the real
+   service with `cargo test -- --ignored live_<provider>`.
 
 ## 🙋 Want to contribute?
 

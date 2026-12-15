@@ -1,0 +1,16 @@
+{
+  "model": "test-model",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What's in these?",
+      "images": [
+        "aW1hZ2U="
+      ]
+    }
+  ],
+  "stream": true,
+  "options": {
+    "num_ctx": 4096
+  }
+}

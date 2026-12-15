@@ -1,0 +1,7 @@
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.747286Z","message":{"role":"assistant","content":"The"},"done":false}
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.754428Z","message":{"role":"assistant","content":" l"},"done":false}
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.761426Z","message":{"role":"assistant","content":"ighthouse"},"done":false}
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.768885Z","message":{"role":"assistant","content":" stood"},"done":false}
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.77591Z","message":{"role":"assistant","content":" tall"},"done":false}
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.783143Z","message":{"role":"assistant","content":" and"},"done":false}
+{"model":"llama3.2:1b","created_at":"2026-12-14T20:42:06.783287Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"length","total_duration":176080208,"load_duration":119769542,"prompt_eval_count":34,"prompt_eval_duration":18893000,"eval_count":6,"eval_duration":35918000}

@@ -1,17 +1,14 @@
 // Prevent an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod anthropic;
 mod catalog;
-mod google;
 mod migrate;
 mod model;
-mod ollama;
-mod openai;
+mod providers;
 mod search;
-mod sse;
 mod storage;
 mod store;
+mod stream;
 mod tree;
 
 use std::fs;
@@ -23,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
+use tokio_util::sync::CancellationToken;
 
 /// Serializes every read-modify-write of the stored data (conversations and
 /// settings) so concurrent commands can't mint colliding ids or clobber each
@@ -31,9 +29,11 @@ use tauri::{AppHandle, State};
 type WriteLock = Mutex<()>;
 
 use model::{Citation, Conversation, ConversationMeta, ConversationPatch, Node, NodeOptions, NodeStatus, Part};
-use ollama::PullProgress;
+use providers::ollama::{self, PullProgress};
+use providers::{ChatRequest, Message};
 use storage::{write_atomic, StorageStatus};
 use store::{Listing, Store};
+use stream::StreamEvent;
 
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434";
 
@@ -235,42 +235,70 @@ fn update_conversation(
     Ok(conversation.meta)
 }
 
-/// Create a child node under `parent_id` (None = virtual root, i.e. a new
-/// thread). The generation context is assembled IN THE BACKEND from the
-/// root->parent ancestor path, so a branch can never see its siblings. Returns
-/// the persisted node (with the model's answer).
-/// Route a chat to the backend named by the `provider:id` model string. Bare
-/// ids (no recognized prefix) fall through to Ollama for backward compatibility.
-async fn dispatch_chat(
-    base_url: &str,
-    model: &str,
-    settings: &Settings,
-    system: &str,
-    messages: &[Value],
-    channel: &Channel<ollama::ChatChunk>,
-) -> Result<sse::Completion, String> {
-    match model.split_once(':') {
-        Some(("anthropic", id)) => {
-            if settings.anthropic_key.trim().is_empty() {
-                return Err("No Anthropic API key set — add it under Cloud API keys.".to_string());
-            }
-            anthropic::chat_stream(&settings.anthropic_key, id, system, messages, channel).await
-        }
-        Some(("openai", id)) => {
-            if settings.openai_key.trim().is_empty() {
-                return Err("No OpenAI API key set — add it under Cloud API keys.".to_string());
-            }
-            openai::chat_stream(&settings.openai_base_url, &settings.openai_key, id, system, messages, channel).await
-        }
-        Some(("google", id)) => {
-            if settings.google_key.trim().is_empty() {
-                return Err("No Google API key set — add it under Cloud API keys.".to_string());
-            }
-            google::chat_stream(&settings.google_key, id, system, messages, channel).await
-        }
-        Some(("ollama", id)) => ollama::chat_stream(base_url, id, system, messages, channel).await,
-        _ => ollama::chat_stream(base_url, model, system, messages, channel).await,
+/// One streamed piece of an assistant reply, delivered to the frontend over a
+/// Tauri channel so the UI can render tokens as they arrive.
+///
+/// `error` rides on the final chunk and is set only when the reply ended early
+/// — the frontend uses it to say so rather than presenting a half-written
+/// answer as finished.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatChunk {
+    content: String,
+    done: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+impl ChatChunk {
+    fn text(content: String) -> Self {
+        ChatChunk { content, done: false, error: None }
     }
+}
+
+/// A finished generation. `cutoff` is `None` when the provider signalled a
+/// clean end; otherwise it says why the text stops where it does.
+struct Completion {
+    text: String,
+    cutoff: Option<String>,
+}
+
+/// Stream a reply from the provider that `model` names (`provider:id`; a bare
+/// id is an Ollama model), sending its text to `channel` as it arrives.
+/// Returns the whole text, and why it stops short if it does.
+async fn generate(
+    settings: &Settings,
+    model: &str,
+    system: &str,
+    messages: Vec<Message>,
+    channel: &Channel<ChatChunk>,
+) -> Result<Completion, String> {
+    let (provider, model) = providers::provider_for(model, settings)?;
+    let request = ChatRequest { model, system: system.to_string(), messages };
+    let cancel = CancellationToken::new();
+    let mut text = String::new();
+    // If the window can't take the text any more, stop generating it.
+    let mut lost: Option<String> = None;
+    let mut sink = |event: StreamEvent| {
+        if let StreamEvent::TextDelta(delta) = event {
+            text.push_str(&delta);
+            if lost.is_none() {
+                if let Err(e) = channel.send(ChatChunk::text(delta)) {
+                    lost = Some(e.to_string());
+                    cancel.cancel();
+                }
+            }
+        }
+    };
+    let ending = provider.stream(&request, &mut sink, &cancel).await;
+    if let Some(error) = lost {
+        return Err(error);
+    }
+    let cutoff = ending?.cutoff();
+    channel
+        .send(ChatChunk { content: String::new(), done: true, error: cutoff.clone() })
+        .map_err(|e| e.to_string())?;
+    Ok(Completion { text, cutoff })
 }
 
 const QUERY_SYSTEM: &str = "You turn a user's message into a web search query. \
@@ -282,18 +310,13 @@ a specific site, repo, or product, make that the focus of the query.";
 /// Distill the question into a search query using the same model that will
 /// answer. Best-effort by design: any failure, or a model that ignores the
 /// instruction and rambles, falls back to the raw question.
-async fn build_search_query(
-    base_url: &str,
-    model: &str,
-    settings: &Settings,
-    question: &str,
-) -> String {
+async fn build_search_query(settings: &Settings, model: &str, question: &str) -> String {
     // A sink channel: this generation is internal, so its tokens must not
     // stream into the user's answer pane.
-    let sink: Channel<ollama::ChatChunk> = Channel::new(|_| Ok(()));
-    let messages = vec![json!({ "role": "user", "content": question })];
+    let sink: Channel<ChatChunk> = Channel::new(|_| Ok(()));
+    let messages = vec![Message::user(question)];
 
-    let raw = match dispatch_chat(base_url, model, settings, QUERY_SYSTEM, &messages, &sink).await {
+    let raw = match generate(settings, model, QUERY_SYSTEM, messages, &sink).await {
         Ok(completion) => completion.text,
         Err(e) => {
             eprintln!("search: query generation failed ({e}), searching the raw question");
@@ -345,11 +368,15 @@ fn sanitize_query(raw: &str) -> Option<String> {
     Some(words.join(" "))
 }
 
+/// Create a child node under `parent_id` (None = virtual root, i.e. a new
+/// thread). The generation context is assembled IN THE BACKEND from the
+/// root->parent ancestor path, so a branch can never see its siblings. Returns
+/// the persisted node (with the model's answer).
 #[tauri::command]
 async fn create_node(
     app: AppHandle,
     write_lock: State<'_, WriteLock>,
-    channel: Channel<ollama::ChatChunk>,
+    channel: Channel<ChatChunk>,
     base_url: String,
     conversation_id: u64,
     parent_id: Option<u64>,
@@ -376,7 +403,7 @@ async fn create_node(
 
     let path = tree::ancestor_path(nodes, parent_id);
 
-    let settings = read_settings(&app)?;
+    let settings = Settings { base_url, ..read_settings(&app)? };
     let system = if settings.system_prompt.trim().is_empty() {
         DEFAULT_SYSTEM
     } else {
@@ -393,7 +420,7 @@ async fn create_node(
         // Ask the model to turn the question into a search query first. Feeding
         // the raw question to a search engine buries the few terms that matter
         // under a paragraph of prose and returns generic results.
-        let query = build_search_query(&base_url, &model, &settings, &question).await;
+        let query = build_search_query(&settings, &model, &question).await;
         let results = search::search_and_retrieve(&query, &question).await;
         if results.is_empty() {
             (question.clone(), Vec::new())
@@ -415,9 +442,8 @@ async fn create_node(
     // errors abort before any node is created; an empty reply still persists
     // (the interaction happened). NO lock is held across this await.
     //
-    // The model is `provider:id`; route to the right backend. Bare ids (no
-    // recognized prefix) fall through to Ollama for backward compatibility.
-    let answer = dispatch_chat(&base_url, &model, &settings, system, &messages, &channel).await?;
+    // The model is `provider:id`; a bare id is an Ollama model.
+    let answer = generate(&settings, &model, system, messages, &channel).await?;
 
     // A reply can end before the model was finished — an output cap, a filter,
     // a dropped connection. Keep whatever text arrived (it's the interaction
@@ -468,7 +494,7 @@ fn build_node(
     parent_id: Option<u64>,
     question: String,
     model: String,
-    reply: sse::Completion,
+    reply: Completion,
     options: NodeOptions,
     citations: Vec<Citation>,
     (x, y): (f64, f64),
@@ -577,54 +603,17 @@ async fn list_models(base_url: String) -> Result<Value, String> {
     ollama::list_models(&base_url).await
 }
 
-fn ollama_model_names(models: &Value) -> Vec<String> {
-    models
-        .get("models")
-        .and_then(|m| m.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|m| m.get("name").and_then(|n| n.as_str()).map(String::from))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// Aggregate models across every configured provider for the model picker.
 /// Each group is `{ provider, label, models: [id, …] }`; the frontend prefixes
 /// each id with its provider, so a chosen model is e.g. `anthropic:claude-…`.
 #[tauri::command]
 async fn list_all_models(app: AppHandle, base_url: String) -> Result<Value, String> {
-    let settings = read_settings(&app)?;
+    let settings = Settings { base_url, ..read_settings(&app)? };
     let mut groups: Vec<Value> = Vec::new();
-
-    let ollama = ollama::list_models(&base_url).await.unwrap_or_else(|_| json!({ "models": [] }));
-    groups.push(json!({
-        "provider": "ollama",
-        "label": "Ollama (local)",
-        "models": ollama_model_names(&ollama),
-    }));
-
-    if !settings.anthropic_key.trim().is_empty() {
-        let models = anthropic::list_models(&settings.anthropic_key)
-            .await
-            .unwrap_or_else(|_| anthropic::fallback());
-        groups.push(json!({ "provider": "anthropic", "label": "Anthropic (Claude)", "models": models }));
+    for provider in providers::configured(&settings) {
+        let models = provider.list_models().await.unwrap_or_else(|_| provider.fallback_models());
+        groups.push(json!({ "provider": provider.id(), "label": provider.label(), "models": models }));
     }
-
-    if !settings.openai_key.trim().is_empty() {
-        let models = openai::list_models(&settings.openai_base_url, &settings.openai_key)
-            .await
-            .unwrap_or_else(|_| openai::fallback());
-        groups.push(json!({ "provider": "openai", "label": "OpenAI-compatible", "models": models }));
-    }
-
-    if !settings.google_key.trim().is_empty() {
-        let models = google::list_models(&settings.google_key)
-            .await
-            .unwrap_or_else(|_| google::fallback());
-        groups.push(json!({ "provider": "google", "label": "Google Gemini", "models": models }));
-    }
-
     Ok(json!({ "groups": groups }))
 }
 
@@ -811,8 +800,8 @@ mod tests {
         assert!(serde_json::from_value::<SettingsPatch>(json!({ "baseUrl": "camelCase typo" })).is_err());
     }
 
-    fn reply(text: &str, cutoff: Option<&str>) -> sse::Completion {
-        sse::Completion { text: text.into(), cutoff: cutoff.map(String::from) }
+    fn reply(text: &str, cutoff: Option<&str>) -> Completion {
+        Completion { text: text.into(), cutoff: cutoff.map(String::from) }
     }
 
     fn node_with(id: u64, parent: Option<u64>, text: &str, cutoff: Option<&str>) -> Node {
