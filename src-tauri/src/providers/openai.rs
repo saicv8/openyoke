@@ -11,7 +11,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChatRequest, Content, Message, Provider, Sink};
+use super::{Capabilities, ChatRequest, Content, Message, Provider, Sink};
 use crate::model::Usage;
 use crate::stream::{self, Ending, Framing, StopReason, StreamEvent};
 
@@ -48,6 +48,11 @@ impl Provider for OpenAi {
         "OpenAI-compatible"
     }
 
+    /// A compatible server such as LM Studio can run on this computer.
+    fn local(&self) -> bool {
+        super::is_loopback(&self.base_url)
+    }
+
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<String>, String>> {
         Box::pin(list_models(&self.base_url, &self.key))
     }
@@ -55,6 +60,11 @@ impl Provider for OpenAi {
     /// For a compatible server that doesn't implement `/models`.
     fn fallback_models(&self) -> Vec<String> {
         vec!["gpt-4o".into(), "gpt-4o-mini".into()]
+    }
+
+    fn capabilities<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Capabilities> {
+        let known = known(model);
+        Box::pin(async move { known })
     }
 
     fn stream<'a>(
@@ -103,6 +113,43 @@ fn is_chat_model(id: &str) -> bool {
     ];
     let lower = id.to_lowercase();
     !DENY.iter().any(|d| lower.contains(d))
+}
+
+/// What's known about one of OpenAI's own models from its id. OpenAI's model
+/// list gives nothing but ids, so this is all there is. A routed id such as
+/// `openai/gpt-4o` is matched on the part after the slash. Any other model,
+/// including those on other compatible servers, reads as unknown.
+fn known(id: &str) -> Capabilities {
+    let id = id.rsplit('/').next().unwrap_or(id).to_lowercase();
+    let is = |prefix: &str| id.starts_with(prefix);
+    // (reads images and PDFs, calls tools, reasons, context window)
+    let (vision, tools, thinking, context) = if is("gpt-5") && id.contains("chat") {
+        (true, false, false, Some(128_000))
+    } else if is("gpt-5") {
+        (true, true, true, Some(400_000))
+    } else if is("gpt-4.1") {
+        (true, true, false, Some(1_047_576))
+    } else if is("gpt-4o") {
+        (true, true, false, Some(128_000))
+    } else if is("o1-mini") || is("o1-preview") {
+        (false, false, true, Some(128_000))
+    } else if is("o3-mini") {
+        (false, true, true, Some(200_000))
+    } else if is("o1") || is("o3") || is("o4-mini") {
+        (true, true, true, Some(200_000))
+    } else if is("gpt-4") || is("gpt-3.5") {
+        (false, true, false, None)
+    } else {
+        return Capabilities::default();
+    };
+    Capabilities {
+        vision,
+        pdf: vision,
+        tools,
+        thinking,
+        context_window: context,
+        max_output: None,
+    }
 }
 
 async fn list_models(base_url: &str, key: &str) -> Result<Vec<String>, String> {
@@ -375,6 +422,40 @@ mod tests {
         assert!(is_chat_model("gpt-4o"));
         assert!(!is_chat_model("text-embedding-3-large"));
         assert!(!is_chat_model("whisper-1"));
+    }
+
+    #[test]
+    fn openai_models_are_known_by_id() {
+        let gpt5 = known("gpt-5-mini");
+        assert!(gpt5.vision && gpt5.pdf && gpt5.tools && gpt5.thinking);
+        assert_eq!(gpt5.context_window, Some(400_000));
+
+        let chat = known("gpt-5.1-chat-latest");
+        assert!(chat.vision && !chat.thinking);
+
+        let gpt4o = known("gpt-4o-2024-08-06");
+        assert!(gpt4o.vision && gpt4o.tools && !gpt4o.thinking);
+        assert_eq!(gpt4o.context_window, Some(128_000));
+
+        let o3_mini = known("o3-mini");
+        assert!(!o3_mini.vision && o3_mini.tools && o3_mini.thinking);
+        assert!(known("o3").vision, "o3 is not o3-mini");
+        assert!(!known("o1-mini").tools);
+
+        assert_eq!(known("openai/gpt-4.1").context_window, Some(1_047_576));
+    }
+
+    /// A model OpenAI doesn't make, on a compatible server, can't be told.
+    #[test]
+    fn other_models_are_unknown() {
+        for id in [
+            "llama-3.1-8b-instant",
+            "deepseek-chat",
+            "gpt-oss-120b",
+            "meta-llama/llama-3.3-70b",
+        ] {
+            assert_eq!(known(id), Capabilities::default(), "{id}");
+        }
     }
 
     #[test]

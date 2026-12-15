@@ -14,7 +14,9 @@
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::{anthropic, google, ollama, openai, provider_for, ChatRequest, Content, Message, Role};
+use super::{
+    anthropic, google, models, ollama, openai, provider_for, ChatRequest, Content, Message, Role,
+};
 use crate::stream::{self, Ending, Framing, StopReason, StreamEvent, DROPPED};
 use crate::Settings;
 
@@ -218,9 +220,21 @@ fn every_provider_reports_a_stream_cut_short_as_dropped() {
 // --- Live checks against the real services ----------------------------------
 
 /// Stream a short reply from a real service through the `Provider` trait and
-/// check it arrives whole.
+/// check it arrives whole. First list the models, as the model picker does,
+/// and check the provider can say how much the model can take in: every
+/// model these checks use has a known context window.
 async fn live(model_ref: &str, settings: Settings) {
     let (provider, model) = provider_for(model_ref, &settings).unwrap();
+    assert!(
+        !models(provider.as_ref()).await.is_empty(),
+        "no models listed"
+    );
+    let capabilities = provider.capabilities(&model).await;
+    assert!(
+        capabilities.context_window.is_some(),
+        "{model_ref}: {capabilities:?}"
+    );
+
     let request = ChatRequest {
         model,
         system: "Be brief.".into(),
@@ -258,6 +272,21 @@ fn local_ollama() -> Settings {
 #[ignore = "needs a running Ollama with llama3.2:1b"]
 async fn live_ollama() {
     live("ollama:llama3.2:1b", local_ollama()).await;
+}
+
+/// What Ollama 0.31 says about llama3.2:1b, through the model listing.
+#[tokio::test]
+#[ignore = "needs a running Ollama with llama3.2:1b"]
+async fn live_ollama_capabilities() {
+    let (provider, _) = provider_for("ollama:llama3.2:1b", &local_ollama()).unwrap();
+    let listed = models(provider.as_ref()).await;
+    let model = listed
+        .iter()
+        .find(|m| m.id == "llama3.2:1b")
+        .expect("llama3.2:1b is installed");
+    assert!(model.local);
+    assert!(model.capabilities.tools && !model.capabilities.vision);
+    assert_eq!(model.capabilities.context_window, Some(131_072));
 }
 
 /// Cancelling drops the connection, which is what makes Ollama stop.

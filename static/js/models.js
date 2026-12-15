@@ -1,6 +1,7 @@
 // The Models tab: installed models, pulling new ones, and the library catalog.
 // Also fills the model picker in the sidebar.
 import { Channel, invoke } from './api.js';
+import { capabilityLabels } from './capabilities.js';
 import { confirmDialog } from './dialogs.js';
 import { modelSelect, statusDiv } from './dom.js';
 import { baseUrl } from './settings.js';
@@ -18,7 +19,8 @@ const catalogDiv = document.getElementById('catalog');
 const catalogSource = document.getElementById('catalog-source');
 const catalogSearch = document.getElementById('catalog-search');
 
-let installedNames = new Set();
+// Installed Ollama models by name, as `list_all_models` describes them.
+let installed = new Map();
 
 // ============================================================================
 // Models tab (unchanged behaviour)
@@ -31,9 +33,9 @@ export async function fetchModels() {
     const data = await invoke('list_all_models', { baseUrl: baseUrl() });
     const groups = data.groups || [];
 
-    // Ollama models feed the catalog's "installed" checks.
+    // Ollama models feed the Models tab and the catalog's "installed" checks.
     const ollama = groups.find((g) => g.provider === 'ollama');
-    installedNames = new Set((ollama && ollama.models) || []);
+    installed = new Map(((ollama && ollama.models) || []).map((model) => [model.id, model]));
 
     const desired = modelSelect.value || state.savedDefaultModel;
     modelSelect.innerHTML = '';
@@ -42,10 +44,10 @@ export async function fetchModels() {
       if (!group.models || !group.models.length) return;
       const optgroup = document.createElement('optgroup');
       optgroup.label = group.label;
-      group.models.forEach((id) => {
+      group.models.forEach((model) => {
         const option = document.createElement('option');
-        option.value = `${group.provider}:${id}`; // e.g. anthropic:claude-…
-        option.textContent = id;
+        option.value = `${group.provider}:${model.id}`; // e.g. anthropic:claude-…
+        option.textContent = model.id;
         optgroup.appendChild(option);
         total += 1;
       });
@@ -84,7 +86,7 @@ function formatBytes(bytes) {
 export async function renderInstalledModels() {
   await fetchModels();
   installedModelsDiv.innerHTML = '';
-  if (!installedNames.size) {
+  if (!installed.size) {
     installedModelsDiv.innerHTML = '<p class="meta">No models installed yet. Download one below.</p>';
     return;
   }
@@ -98,7 +100,11 @@ export async function renderInstalledModels() {
     name.textContent = model.name;
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = formatBytes(model.size);
+    // e.g. "4.9 GB · Tools · 128K context"
+    const capabilities = installed.get(model.name)?.capabilities;
+    meta.textContent = [formatBytes(model.size), ...capabilityLabels(capabilities)]
+      .filter(Boolean)
+      .join(' · ');
     info.appendChild(name);
     info.appendChild(meta);
 
@@ -232,11 +238,11 @@ function renderCatalogCards(query) {
     variants.className = 'variant-row';
     (model.variants || []).forEach((variant) => {
       const btn = document.createElement('button');
-      const installed = installedNames.has(variant.tag);
-      btn.className = installed ? 'variant-btn installed' : 'variant-btn';
+      const have = installed.has(variant.tag);
+      btn.className = have ? 'variant-btn installed' : 'variant-btn';
       const label = variant.size ? `${variant.label} · ${variant.size}` : variant.label;
-      btn.textContent = installed ? `✓ ${variant.label}` : label;
-      if (!installed) btn.addEventListener('click', () => pullModel(variant.tag));
+      btn.textContent = have ? `✓ ${variant.label}` : label;
+      if (!have) btn.addEventListener('click', () => pullModel(variant.tag));
       variants.appendChild(btn);
     });
 

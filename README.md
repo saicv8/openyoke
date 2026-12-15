@@ -127,7 +127,8 @@ You can use local models, cloud models, or both.
   bar shows the pull.
 - Or use **Download a model** to pull any model by its exact name (e.g.
   `llama3.2:3b`).
-- Downloaded models show under **Installed models**, where you can delete them to
+- Downloaded models show under **Installed models** with what each can do
+  (vision, tools, thinking, context size), and you can delete them there to
   reclaim disk.
 
 **Cloud models (bring your own key)** — open **Settings → Cloud API keys** and

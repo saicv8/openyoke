@@ -1,14 +1,13 @@
 //! Anthropic (Claude) provider — the Messages API.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChatRequest, Content, Message, Provider, Sink};
+use super::{Cache, Capabilities, ChatRequest, Content, Message, Provider, Sink};
 use crate::model::Usage;
 use crate::stream::{self, Ending, Framing, StopReason, StreamEvent};
 
@@ -62,6 +61,10 @@ impl Provider for Anthropic {
         ]
     }
 
+    fn capabilities<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Capabilities> {
+        Box::pin(model_info(&self.key, model))
+    }
+
     fn stream<'a>(
         &'a self,
         request: &'a ChatRequest,
@@ -95,9 +98,11 @@ impl Provider for Anthropic {
     }
 }
 
+/// Every model the key can use. Each entry says what that model can do, so
+/// listing them fills the capabilities cache for all of them at once.
 async fn list_models(key: &str) -> Result<Vec<String>, String> {
     let response = reqwest::Client::new()
-        .get(format!("{API}/models"))
+        .get(format!("{API}/models?limit=1000"))
         .header("x-api-key", key)
         .header("anthropic-version", VERSION)
         .timeout(Duration::from_secs(10))
@@ -111,41 +116,59 @@ async fn list_models(key: &str) -> Result<Vec<String>, String> {
         ));
     }
     let data: Value = response.json().await.map_err(|e| e.to_string())?;
-    let ids = data
-        .get("data")
-        .and_then(|d| d.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|m| m.get("id").and_then(|i| i.as_str()).map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut ids = Vec::new();
+    for model in data["data"].as_array().into_iter().flatten() {
+        if let Some(id) = model["id"].as_str() {
+            MODELS.put(id.to_string(), parse_model(model));
+            ids.push(id.to_string());
+        }
+    }
     Ok(ids)
 }
 
-fn max_tokens_cache() -> &'static Mutex<HashMap<String, u64>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+/// What each model can do, from the models API, keyed by model id.
+static MODELS: Cache = Cache::new();
+
+/// What a model can do, from its entry in the models API (`/models` or
+/// `/models/{id}`). Every Claude model can use tools, which the API has no
+/// flag for. Anything else the entry leaves out comes from the model id.
+pub fn parse_model(model: &Value) -> Capabilities {
+    let known = known(model["id"].as_str().unwrap_or_default());
+    let supported = |name: &str| model["capabilities"][name]["supported"].as_bool();
+    let tokens = |name: &str| model[name].as_u64().filter(|&n| n > 0);
+    Capabilities {
+        vision: supported("image_input").unwrap_or(known.vision),
+        pdf: supported("pdf_input").unwrap_or(known.pdf),
+        tools: true,
+        thinking: supported("thinking").unwrap_or(known.thinking),
+        context_window: tokens("max_input_tokens"),
+        max_output: tokens("max_tokens"),
+    }
 }
 
-/// `max_tokens` from a `/models/{id}` payload — the model's own output ceiling.
-pub fn parse_max_tokens(model: &Value) -> Option<u64> {
-    model.get("max_tokens").and_then(|m| m.as_u64())
+/// What's known about a Claude model from its id alone: every one since
+/// Claude 3 reads images and PDFs and can use tools, and extended thinking
+/// came with Claude 3.7.
+fn known(id: &str) -> Capabilities {
+    let thinking = !id.starts_with("claude-3-") || id.starts_with("claude-3-7");
+    Capabilities {
+        vision: true,
+        pdf: true,
+        tools: true,
+        thinking,
+        context_window: None,
+        max_output: None,
+    }
 }
 
-/// The model's output ceiling, asked once per model and cached. Streaming is
-/// what makes it safe to ask for the whole thing: a cap this large would risk
-/// an HTTP timeout on a non-streamed request, and `max_tokens` is a limit
-/// rather than a reservation, so nothing is spent by raising it.
-async fn max_tokens(key: &str, model: &str) -> u64 {
-    if let Some(hit) = max_tokens_cache()
-        .lock()
-        .ok()
-        .and_then(|c| c.get(model).copied())
-    {
+/// What `model` can do, asked once per model and cached. Listing the models
+/// fills the cache, so this seldom has to ask. If the models API can't say,
+/// the answer comes from the model id and is not cached.
+async fn model_info(key: &str, model: &str) -> Capabilities {
+    if let Some(hit) = MODELS.get(model) {
         return hit;
     }
-    let found = async {
+    let fetched = async {
         let response = reqwest::Client::new()
             .get(format!("{API}/models/{model}"))
             .header("x-api-key", key)
@@ -154,15 +177,30 @@ async fn max_tokens(key: &str, model: &str) -> u64 {
             .send()
             .await
             .ok()?;
-        parse_max_tokens(&response.json::<Value>().await.ok()?)
+        if !response.status().is_success() {
+            return None;
+        }
+        Some(parse_model(&response.json::<Value>().await.ok()?))
     }
-    .await
-    .unwrap_or(FALLBACK_MAX_TOKENS);
+    .await;
+    match fetched {
+        Some(found) => {
+            MODELS.put(model.to_string(), found.clone());
+            found
+        }
+        None => known(model),
+    }
+}
 
-    if let Ok(mut cache) = max_tokens_cache().lock() {
-        cache.insert(model.to_string(), found);
-    }
-    found
+/// The model's output ceiling, from the models API. Streaming is what makes
+/// it safe to ask for the whole thing: a cap this large would risk an HTTP
+/// timeout on a non-streamed request, and `max_tokens` is a limit rather than
+/// a reservation, so nothing is spent by raising it.
+async fn max_tokens(key: &str, model: &str) -> u64 {
+    model_info(key, model)
+        .await
+        .max_output
+        .unwrap_or(FALLBACK_MAX_TOKENS)
 }
 
 /// The `/messages` body. The system prompt is a top-level field, not a
@@ -456,13 +494,46 @@ mod tests {
         assert!(request_body(&request, 1).get("system").is_none());
     }
 
+    /// The shape of a model in the models API, trimmed to what is read.
     #[test]
-    fn parse_max_tokens_reads_the_model_ceiling() {
+    fn a_model_entry_gives_its_limits_and_capabilities() {
+        let entry = json!({
+            "type": "model",
+            "id": "claude-opus-5-5",
+            "max_input_tokens": 1_000_000,
+            "max_tokens": 128_000,
+            "capabilities": {
+                "image_input": { "supported": true },
+                "pdf_input": { "supported": false },
+                "thinking": { "supported": true, "types": { "adaptive": { "supported": true } } },
+            },
+        });
         assert_eq!(
-            parse_max_tokens(&json!({ "max_tokens": 128_000 })),
-            Some(128_000)
+            parse_model(&entry),
+            Capabilities {
+                vision: true,
+                pdf: false,
+                tools: true,
+                thinking: true,
+                context_window: Some(1_000_000),
+                max_output: Some(128_000),
+            }
         );
-        assert_eq!(parse_max_tokens(&json!({})), None);
+    }
+
+    /// An entry with no capabilities, or limits of zero, falls back to the
+    /// model id and leaves the limits unknown.
+    #[test]
+    fn what_an_entry_leaves_out_comes_from_the_id() {
+        let entry =
+            json!({ "id": "claude-3-5-haiku-20241022", "max_tokens": 0, "capabilities": null });
+        let found = parse_model(&entry);
+        assert!(found.vision && found.pdf && found.tools);
+        assert!(!found.thinking, "extended thinking came with Claude 3.7");
+        assert_eq!((found.context_window, found.max_output), (None, None));
+
+        assert!(parse_model(&json!({ "id": "claude-3-7-sonnet-latest" })).thinking);
+        assert!(parse_model(&json!({ "id": "claude-sonnet-5" })).thinking);
     }
 
     fn fixture_json(name: &str) -> Value {
