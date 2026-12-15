@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChatRequest, Content, Message, Provider, Role, Sink};
+use super::{Cache, Capabilities, ChatRequest, Content, Message, Provider, Role, Sink};
 use crate::model::Usage;
 use crate::stream::{self, Ending, Framing, StopReason, StreamEvent};
 
@@ -41,6 +41,12 @@ impl Provider for Gemini {
 
     fn fallback_models(&self) -> Vec<String> {
         vec!["gemini-2.0-flash".into(), "gemini-1.5-pro".into()]
+    }
+
+    /// From the model list when it has been read, otherwise from the id.
+    fn capabilities<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Capabilities> {
+        let found = MODELS.get(model).unwrap_or_else(|| known(model));
+        Box::pin(async move { found })
     }
 
     fn stream<'a>(
@@ -77,9 +83,11 @@ impl Provider for Gemini {
     }
 }
 
+/// Every model that can generate text. Each entry says some of what that
+/// model can do, so listing them fills the capabilities cache.
 async fn list_models(key: &str) -> Result<Vec<String>, String> {
     let response = reqwest::Client::new()
-        .get(format!("{API}/models?key={key}"))
+        .get(format!("{API}/models?key={key}&pageSize=1000"))
         .timeout(Duration::from_secs(10))
         .send()
         .await
@@ -88,18 +96,55 @@ async fn list_models(key: &str) -> Result<Vec<String>, String> {
         return Err(format!("Gemini models list returned {}", response.status()));
     }
     let data: Value = response.json().await.map_err(|e| e.to_string())?;
-    let ids = data
-        .get("models")
-        .and_then(|m| m.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter(|m| supports_generate(m))
-                .filter_map(|m| m.get("name").and_then(|n| n.as_str()))
-                .map(|n| n.trim_start_matches("models/").to_string())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut ids = Vec::new();
+    for model in data["models"].as_array().into_iter().flatten() {
+        if !supports_generate(model) {
+            continue;
+        }
+        if let Some(name) = model["name"].as_str() {
+            let id = name.trim_start_matches("models/").to_string();
+            MODELS.put(id.clone(), parse_model(model));
+            ids.push(id);
+        }
+    }
     Ok(ids)
+}
+
+/// What each model can do, from the model list, keyed by model id.
+static MODELS: Cache = Cache::new();
+
+/// What a model can do, from its entry in the model list. The entry gives its
+/// token limits and whether it thinks, but not what it reads or whether it
+/// calls tools, so those come from the model id.
+pub fn parse_model(model: &Value) -> Capabilities {
+    let id = model["name"].as_str().unwrap_or_default();
+    let known = known(id.trim_start_matches("models/"));
+    let tokens = |name: &str| model[name].as_u64().filter(|&n| n > 0);
+    Capabilities {
+        thinking: model["thinking"].as_bool().unwrap_or(known.thinking),
+        context_window: tokens("inputTokenLimit"),
+        max_output: tokens("outputTokenLimit"),
+        ..known
+    }
+}
+
+/// What's known about a Gemini model from its id alone. Gemini models read
+/// images and PDFs and call functions, and those since 2.5 think. Models
+/// that make images or speech, the live ones, and Gemma don't fit that, so
+/// they read as unknown.
+fn known(id: &str) -> Capabilities {
+    let other = ["image", "tts", "audio", "live", "embedding"];
+    let gemini = id.starts_with("gemini-")
+        && !id.starts_with("gemini-1.0")
+        && !other.iter().any(|kind| id.contains(kind));
+    Capabilities {
+        vision: gemini,
+        pdf: gemini,
+        tools: gemini,
+        thinking: gemini && (id.starts_with("gemini-2.5") || id.starts_with("gemini-3")),
+        context_window: None,
+        max_output: None,
+    }
 }
 
 fn supports_generate(model: &Value) -> bool {
@@ -315,6 +360,47 @@ mod tests {
             request_body(&conformance::request_with_attachments()),
             fixture_json("request-attachments.json")
         );
+    }
+
+    /// The shape of an entry in Gemini's model list, trimmed.
+    #[test]
+    fn a_model_entry_gives_its_limits_and_thinking() {
+        let entry = json!({
+            "name": "models/gemini-2.5-flash",
+            "inputTokenLimit": 1_048_576,
+            "outputTokenLimit": 65_536,
+            "supportedGenerationMethods": ["generateContent", "countTokens"],
+            "thinking": true,
+        });
+        assert_eq!(
+            parse_model(&entry),
+            Capabilities {
+                vision: true,
+                pdf: true,
+                tools: true,
+                thinking: true,
+                context_window: Some(1_048_576),
+                max_output: Some(65_536),
+            }
+        );
+        // The entry's word on thinking beats the id's.
+        let entry = json!({ "name": "models/gemini-2.5-flash-lite", "thinking": false });
+        assert!(!parse_model(&entry).thinking);
+    }
+
+    #[test]
+    fn gemini_models_are_known_by_id() {
+        let flash = known("gemini-2.0-flash");
+        assert!(flash.vision && flash.pdf && flash.tools && !flash.thinking);
+        assert!(known("gemini-3-pro-preview").thinking);
+        for id in [
+            "gemini-2.5-flash-image",
+            "gemini-2.5-flash-preview-tts",
+            "gemini-live-2.5-flash",
+            "gemma-3-27b-it",
+        ] {
+            assert_eq!(known(id), Capabilities::default(), "{id}");
+        }
     }
 
     fn fixture_json(name: &str) -> Value {

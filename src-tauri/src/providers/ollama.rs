@@ -1,8 +1,6 @@
 //! Ollama provider, and everything else OpenYoke asks of Ollama: listing,
 //! downloading and deleting local models.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -12,7 +10,7 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 
-use super::{ChatRequest, Content, Message, Provider, Sink};
+use super::{Cache, Capabilities, ChatRequest, Content, Message, Provider, Sink};
 use crate::model::Usage;
 use crate::stream::{self, Ending, Framing, StopReason, StreamEvent};
 
@@ -39,8 +37,17 @@ impl Provider for Ollama {
         "Ollama (local)"
     }
 
+    /// Ollama usually runs here, but it can be pointed at another machine.
+    fn local(&self) -> bool {
+        super::is_loopback(&self.base_url)
+    }
+
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<String>, String>> {
         Box::pin(async move { list_models(&self.base_url).await.map(|models| model_names(&models)) })
+    }
+
+    fn capabilities<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Capabilities> {
+        Box::pin(async move { show(&self.base_url, model).await.unwrap_or_default() })
     }
 
     /// Streamed as NDJSON, one object per line. No total timeout: a long reply
@@ -91,11 +98,6 @@ const RESPONSE_HEADROOM: u64 = 2048;
 /// silently truncates the conversation, which is the bug being fixed.
 const CHARS_PER_TOKEN: u64 = 3;
 
-fn max_ctx_cache() -> &'static Mutex<HashMap<String, u64>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 /// Pull `<arch>.context_length` out of an `/api/show` payload. The key is
 /// prefixed with the architecture (`llama.`, `qwen2.`, …), so match on the
 /// suffix rather than enumerating architectures.
@@ -107,30 +109,67 @@ pub fn parse_max_context(show: &Value) -> Option<u64> {
         .and_then(|(_, v)| v.as_u64())
 }
 
-/// The model's maximum context, asked once per model and cached. Falls back to
-/// `FALLBACK_MAX_CTX` when Ollama can't tell us.
+/// The model's maximum context. Falls back to `FALLBACK_MAX_CTX` when Ollama
+/// can't tell us.
 async fn max_context(base_url: &str, model: &str) -> u64 {
-    if let Some(hit) = max_ctx_cache().lock().ok().and_then(|c| c.get(model).copied()) {
-        return hit;
-    }
-    let url = format!("{}/api/show", normalize(base_url));
-    let found = async {
-        let response = reqwest::Client::new()
-            .post(&url)
-            .json(&json!({ "model": model }))
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await
-            .ok()?;
-        parse_max_context(&response.json::<Value>().await.ok()?)
-    }
-    .await
-    .unwrap_or(FALLBACK_MAX_CTX);
+    show(base_url, model)
+        .await
+        .and_then(|c| c.context_window)
+        .unwrap_or(FALLBACK_MAX_CTX)
+}
 
-    if let Ok(mut cache) = max_ctx_cache().lock() {
-        cache.insert(model.to_string(), found);
+// --- Capabilities ------------------------------------------------------------
+
+/// What each model can do, from `/api/show`, keyed by server and model.
+/// Cleared whenever a model is downloaded or deleted, since a tag can then
+/// name a different model.
+static SHOWN: Cache = Cache::new();
+
+/// What a model can do, from its `/api/show` payload. Newer versions of
+/// Ollama list `capabilities`; for older ones, a model with a vision projector
+/// reads images and the rest can't be told. Ollama can't read a PDF as one,
+/// and it caps a reply only by the context, so neither is ever set.
+pub fn parse_capabilities(show: &Value) -> Capabilities {
+    let listed: Vec<&str> = show["capabilities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let projector = show["projector_info"]
+        .as_object()
+        .is_some_and(|p| !p.is_empty());
+    Capabilities {
+        vision: listed.contains(&"vision") || projector,
+        pdf: false,
+        tools: listed.contains(&"tools"),
+        thinking: listed.contains(&"thinking"),
+        context_window: parse_max_context(show),
+        max_output: None,
     }
-    found
+}
+
+/// What `model` can do, asked once per model and server and cached. `None`
+/// when Ollama doesn't answer, or doesn't know the model.
+async fn show(base_url: &str, model: &str) -> Option<Capabilities> {
+    let base_url = normalize(base_url);
+    let key = format!("{base_url} {model}");
+    if let Some(hit) = SHOWN.get(&key) {
+        return Some(hit);
+    }
+    let response = reqwest::Client::new()
+        .post(format!("{base_url}/api/show"))
+        .json(&json!({ "model": model }))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let found = parse_capabilities(&response.json::<Value>().await.ok()?);
+    SHOWN.put(key, found.clone());
+    Some(found)
 }
 
 /// Estimated prompt size in tokens, from the assembled messages plus system.
@@ -340,7 +379,9 @@ pub async fn delete_model(base_url: &str, model: &str) -> Result<Value, String> 
         .timeout(Duration::from_secs(30))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string());
+    SHOWN.clear();
+    let response = response?;
 
     if response.status().is_success() {
         Ok(json!({ "ok": true }))
@@ -359,6 +400,13 @@ pub async fn pull_model(
     model: &str,
     channel: Channel<PullProgress>,
 ) -> Result<(), String> {
+    let pulled = pull(base_url, model, channel).await;
+    // Pulling a tag again can replace the model it names.
+    SHOWN.clear();
+    pulled
+}
+
+async fn pull(base_url: &str, model: &str, channel: Channel<PullProgress>) -> Result<(), String> {
     let url = format!("{}/api/pull", normalize(base_url));
     let response = reqwest::Client::new()
         .post(&url)
@@ -475,6 +523,51 @@ mod tests {
     fn parse_max_context_absent_is_none() {
         assert_eq!(parse_max_context(&json!({ "model_info": {} })), None);
         assert_eq!(parse_max_context(&json!({})), None);
+    }
+
+    /// The shape of `/api/show` from Ollama 0.31 for `llama3.2:1b`, trimmed.
+    #[test]
+    fn capabilities_come_from_the_listed_array() {
+        let show = json!({
+            "capabilities": ["completion", "tools"],
+            "model_info": { "general.architecture": "llama", "llama.context_length": 131_072 },
+        });
+        assert_eq!(
+            parse_capabilities(&show),
+            Capabilities {
+                tools: true,
+                context_window: Some(131_072),
+                ..Capabilities::default()
+            }
+        );
+
+        let show = json!({ "capabilities": ["completion", "vision", "tools", "thinking"] });
+        let found = parse_capabilities(&show);
+        assert!(found.vision && found.tools && found.thinking);
+        assert!(!found.pdf, "Ollama can't read a PDF as one");
+    }
+
+    /// Older Ollama has no `capabilities`. A vision projector still says the
+    /// model reads images; the rest can't be told.
+    #[test]
+    fn without_the_array_a_projector_means_vision() {
+        let show = json!({
+            "projector_info": { "clip.has_vision_encoder": true },
+            "model_info": { "llama.context_length": 4096 },
+        });
+        assert_eq!(
+            parse_capabilities(&show),
+            Capabilities {
+                vision: true,
+                context_window: Some(4096),
+                ..Capabilities::default()
+            }
+        );
+        assert_eq!(
+            parse_capabilities(&json!({ "projector_info": {} })),
+            Capabilities::default()
+        );
+        assert_eq!(parse_capabilities(&json!({})), Capabilities::default());
     }
 
     /// The regression this sizing exists to prevent: with a large block of web

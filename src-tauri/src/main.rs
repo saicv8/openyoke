@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
@@ -604,16 +605,23 @@ async fn list_models(base_url: String) -> Result<Value, String> {
 }
 
 /// Aggregate models across every configured provider for the model picker.
-/// Each group is `{ provider, label, models: [id, …] }`; the frontend prefixes
-/// each id with its provider, so a chosen model is e.g. `anthropic:claude-…`.
+/// Each group is `{ provider, label, models: [ModelInfo, …] }`, and each model
+/// says what it can do and whether it runs on this computer. The frontend
+/// prefixes each id with its provider, so a chosen model is e.g.
+/// `anthropic:claude-…`. Providers are asked all at once, so a slow one
+/// doesn't hold up the rest.
 #[tauri::command]
 async fn list_all_models(app: AppHandle, base_url: String) -> Result<Value, String> {
     let settings = Settings { base_url, ..read_settings(&app)? };
-    let mut groups: Vec<Value> = Vec::new();
-    for provider in providers::configured(&settings) {
-        let models = provider.list_models().await.unwrap_or_else(|_| provider.fallback_models());
-        groups.push(json!({ "provider": provider.id(), "label": provider.label(), "models": models }));
-    }
+    let configured = providers::configured(&settings);
+    let listed = join_all(configured.iter().map(|p| providers::models(p.as_ref()))).await;
+    let groups: Vec<Value> = configured
+        .iter()
+        .zip(listed)
+        .map(|(provider, models)| {
+            json!({ "provider": provider.id(), "label": provider.label(), "models": models })
+        })
+        .collect();
     Ok(json!({ "groups": groups }))
 }
 

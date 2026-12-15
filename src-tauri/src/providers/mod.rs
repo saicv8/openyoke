@@ -15,7 +15,11 @@ pub mod openai;
 #[cfg(test)]
 mod conformance;
 
-use futures_util::future::BoxFuture;
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::{Mutex, OnceLock};
+
+use futures_util::future::{join_all, BoxFuture};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -34,6 +38,12 @@ pub trait Provider: Send + Sync {
     /// The heading for this provider's models in the model picker.
     fn label(&self) -> &'static str;
 
+    /// Whether its models run on this computer, so a prompt sent to them
+    /// stays here.
+    fn local(&self) -> bool {
+        false
+    }
+
     /// The models this provider offers.
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<String>, String>>;
 
@@ -43,9 +53,10 @@ pub trait Provider: Send + Sync {
         Vec::new()
     }
 
-    /// What `model` can do. Providers that can tell override this; until then
-    /// every capability reads as unknown.
-    #[allow(dead_code)] // read by the model picker once capabilities are filled in
+    /// What `model` can do: what the provider says where it says, otherwise
+    /// what is known about the model id. Anything neither can tell reads as
+    /// unknown, which is also the default for a provider that doesn't
+    /// override this.
     fn capabilities<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Capabilities> {
         let _ = model;
         Box::pin(async { Capabilities::default() })
@@ -65,16 +76,86 @@ pub trait Provider: Send + Sync {
 }
 
 /// What a model can do. `false` and `None` also mean "can't tell".
-#[allow(dead_code)] // filled in per provider, then read by the model picker
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    /// Reads images.
     pub vision: bool,
+    /// Reads PDFs as they are, not just their extracted text.
     pub pdf: bool,
+    /// Can call tools.
     pub tools: bool,
+    /// Can think before it answers.
     pub thinking: bool,
+    /// The most tokens it can take in, prompt and reply together where the
+    /// provider counts them that way.
     pub context_window: Option<u64>,
+    /// The most tokens it can write in one reply.
     pub max_output: Option<u64>,
+}
+
+/// One model, as the model picker lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    /// The model's id within its provider.
+    pub id: String,
+    /// The provider's id, which prefixes the model's in a model reference.
+    pub provider: &'static str,
+    /// Whether it runs on this computer.
+    pub local: bool,
+    pub capabilities: Capabilities,
+}
+
+/// A provider's models and what each can do. When the provider can't list
+/// them, its fallback models stand in, so a provider that is set up still has
+/// something to pick.
+pub async fn models(provider: &dyn Provider) -> Vec<ModelInfo> {
+    let ids = provider
+        .list_models()
+        .await
+        .unwrap_or_else(|_| provider.fallback_models());
+    let capabilities = join_all(ids.iter().map(|id| provider.capabilities(id))).await;
+    ids.into_iter()
+        .zip(capabilities)
+        .map(|(id, capabilities)| ModelInfo {
+            id,
+            provider: provider.id(),
+            local: provider.local(),
+            capabilities,
+        })
+        .collect()
+}
+
+/// Capabilities looked up once per model and kept for the rest of the run.
+/// Only what a provider actually said goes in, so a failed lookup is tried
+/// again next time.
+pub struct Cache(OnceLock<Mutex<HashMap<String, Capabilities>>>);
+
+impl Cache {
+    pub const fn new() -> Self {
+        Cache(OnceLock::new())
+    }
+
+    fn map(&self) -> &Mutex<HashMap<String, Capabilities>> {
+        self.0.get_or_init(Default::default)
+    }
+
+    pub fn get(&self, key: &str) -> Option<Capabilities> {
+        self.map().lock().ok()?.get(key).cloned()
+    }
+
+    pub fn put(&self, key: String, capabilities: Capabilities) {
+        if let Ok(mut map) = self.map().lock() {
+            map.insert(key, capabilities);
+        }
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut map) = self.map().lock() {
+            map.clear();
+        }
+    }
 }
 
 /// A reply to ask for: which model, the system prompt, and the conversation so
@@ -210,6 +291,23 @@ pub fn configured(settings: &Settings) -> Vec<Box<dyn Provider>> {
     providers
 }
 
+/// Whether `base_url` is this computer, so a prompt sent there stays on it.
+pub fn is_loopback(base_url: &str) -> bool {
+    let Some(url) = reqwest::Url::parse(base_url.trim()).ok() else {
+        return false;
+    };
+    match url.host_str() {
+        Some(host) => {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        }
+        None => false,
+    }
+}
+
 /// The key, or `None` when it is blank.
 fn key(key: &str) -> Option<String> {
     (!key.trim().is_empty()).then(|| key.to_string())
@@ -314,12 +412,159 @@ mod tests {
     }
 
     #[test]
+    fn only_this_computer_counts_as_local() {
+        for url in [
+            "http://localhost:11434",
+            "http://LOCALHOST:11434/",
+            "http://127.0.0.1:1234/v1",
+            "http://[::1]:11434",
+        ] {
+            assert!(is_loopback(url), "{url}");
+        }
+        for url in [
+            "http://192.168.1.20:11434",
+            "https://api.openai.com/v1",
+            "not a url",
+            "",
+        ] {
+            assert!(!is_loopback(url), "{url}");
+        }
+    }
+
+    #[test]
     fn with_system_prepends_once_and_skips_when_blank() {
         let messages = vec![json!({ "role": "user", "content": "hi" })];
         let out = with_system("be nice", messages.clone());
         assert_eq!(out.len(), 2);
         assert_eq!(out[0], json!({ "role": "system", "content": "be nice" }));
         assert_eq!(with_system("   ", messages).len(), 1);
+    }
+
+    /// A provider whose listing works or fails on demand, and which can see
+    /// images only for models named `*-vision`.
+    struct Fake {
+        listing: Result<Vec<String>, String>,
+    }
+
+    impl Provider for Fake {
+        fn id(&self) -> &'static str {
+            "fake"
+        }
+
+        fn label(&self) -> &'static str {
+            "Fake"
+        }
+
+        fn local(&self) -> bool {
+            true
+        }
+
+        fn list_models(&self) -> BoxFuture<'_, Result<Vec<String>, String>> {
+            let listing = self.listing.clone();
+            Box::pin(async move { listing })
+        }
+
+        fn fallback_models(&self) -> Vec<String> {
+            vec!["spare-vision".into()]
+        }
+
+        fn capabilities<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Capabilities> {
+            Box::pin(async move {
+                Capabilities {
+                    vision: model.ends_with("-vision"),
+                    ..Capabilities::default()
+                }
+            })
+        }
+
+        fn stream<'a>(
+            &'a self,
+            _: &'a ChatRequest,
+            _: &'a mut Sink<'_>,
+            _: &'a CancellationToken,
+        ) -> BoxFuture<'a, Result<Ending, String>> {
+            unreachable!("listing never streams")
+        }
+    }
+
+    fn listed(provider: &Fake) -> Vec<(String, bool, bool)> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime
+            .block_on(models(provider))
+            .into_iter()
+            .map(|m| {
+                assert_eq!(m.provider, "fake");
+                (m.id, m.local, m.capabilities.vision)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_listed_model_carries_its_capabilities() {
+        let provider = Fake {
+            listing: Ok(vec!["text".into(), "eyes-vision".into()]),
+        };
+        assert_eq!(
+            listed(&provider),
+            vec![
+                ("text".into(), true, false),
+                ("eyes-vision".into(), true, true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_listing_offers_the_fallbacks_with_capabilities() {
+        let provider = Fake {
+            listing: Err("offline".into()),
+        };
+        assert_eq!(listed(&provider), vec![("spare-vision".into(), true, true)]);
+    }
+
+    #[test]
+    fn model_info_is_camel_case_for_the_frontend() {
+        let info = ModelInfo {
+            id: "m".into(),
+            provider: "ollama",
+            local: true,
+            capabilities: Capabilities {
+                vision: true,
+                context_window: Some(8192),
+                ..Capabilities::default()
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(info).unwrap(),
+            json!({
+                "id": "m",
+                "provider": "ollama",
+                "local": true,
+                "capabilities": {
+                    "vision": true,
+                    "pdf": false,
+                    "tools": false,
+                    "thinking": false,
+                    "contextWindow": 8192,
+                    "maxOutput": null,
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn the_cache_keeps_what_it_is_given_until_cleared() {
+        let cache = Cache::new();
+        assert_eq!(cache.get("m"), None);
+        let seen = Capabilities {
+            tools: true,
+            ..Capabilities::default()
+        };
+        cache.put("m".into(), seen.clone());
+        assert_eq!(cache.get("m"), Some(seen));
+        cache.clear();
+        assert_eq!(cache.get("m"), None);
     }
 
     #[test]

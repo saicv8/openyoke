@@ -189,6 +189,12 @@ A provider is one file in `src-tauri/src/providers/`, plus its fixtures. Use
    - `id()` is the prefix in a model reference (`myprovider:some-model`).
    - `label()` is its heading in the model picker.
    - `list_models()` lists models; `fallback_models()` is what to offer if that fails.
+   - `capabilities(model)` says what a model can do: what the API says where it
+     says, otherwise rules by model id. If the model list already describes each
+     model, fill a `Cache` from it there, so this needn't ask again. Leave out what
+     you can't tell: `false` and `None` mean unknown.
+   - `local()` is `true` only if its models run on this computer (see
+     `is_loopback`).
    - `stream(request, sink, cancel)` sends the request and returns
      `stream::read(response.bytes_stream(), framing, decoder(), sink, cancel)`.
      Use `stream::send` for the request, so cancelling works before the first byte

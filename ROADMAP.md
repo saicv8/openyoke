@@ -86,7 +86,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 - 📋 Regenerate an answer — as a sibling node, so the original survives (optionally with another model).
 - 📋 Edit a question and re-ask it as a new branch from the same parent.
 - 📋 Per-node error state with a one-click retry (network, bad key, model gone).
-- 📋 Model capabilities (vision, tools, thinking, context window) from each provider — for Ollama, from `/api/show`.
+- ✅ Model capabilities (vision, tools, thinking, context window) from each provider — for Ollama, from `/api/show`.
 - ✅ Document "how to add a provider" in CONTRIBUTING.
 
 ### Epic: Claude-style shell and design system
