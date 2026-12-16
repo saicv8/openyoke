@@ -168,6 +168,9 @@ doesn't use `eval` or `new Function`: `script-src 'self'` blocks both.
     all behind the `Provider` trait in `providers/mod.rs`. `ollama.rs` also downloads and
     deletes local models.
   - `stream.rs` — reads every provider's streamed reply the same way, and stops it on cancel.
+  - `generation.rs` — runs a generation: saves the node as soon as it's asked, saves the
+    answer as it streams, and tells the window over a channel of typed events. Its tests
+    drive it with `providers::mock::MockProvider`, which plays back a script.
   - `model.rs` — the typed conversation and node format on disk (camelCase JSON; every
     new field needs `#[serde(default)]` so older files still load).
   - `store.rs` — one file per conversation plus a rebuildable `index.json`.

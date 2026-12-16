@@ -287,10 +287,11 @@ mod tests {
     #[test]
     fn other_finish_reasons_are_cutoffs_too() {
         let (_, ending) = replay("safety.sse");
-        let ending = ending.unwrap();
         assert_eq!(
-            ending.cutoff().as_deref(),
-            Some("Gemini stopped the reply (SAFETY)")
+            ending,
+            Ok(Ending::Done(StopReason::Other(
+                "Gemini stopped the reply (SAFETY)".into()
+            )))
         );
     }
 

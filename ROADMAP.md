@@ -73,7 +73,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 - ✅ One JSON file per conversation plus a rebuildable index.
 - 📋 Attachments stored by content hash.
 - ✅ One-time v1 → v2 migration with a backup; a corrupt file aborts and is never overwritten.
-- 📋 Nodes are saved as they stream, so quitting mid-answer keeps the partial reply.
+- ✅ Nodes are saved as they stream, so quitting mid-answer keeps the partial reply.
 - ✅ Keep web-search sources on the node, so they can be shown as citations.
 
 ### Epic: Provider seam and control over a running generation
@@ -85,7 +85,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 - 📋 **Stop** cancels an in-flight stream and keeps the partial output.
 - 📋 Regenerate an answer — as a sibling node, so the original survives (optionally with another model).
 - 📋 Edit a question and re-ask it as a new branch from the same parent.
-- 📋 Per-node error state with a one-click retry (network, bad key, model gone).
+- ✅ Per-node error state with a one-click retry (network, bad key, model gone).
 - ✅ Model capabilities (vision, tools, thinking, context window) from each provider — for Ollama, from `/api/show`.
 - ✅ Document "how to add a provider" in CONTRIBUTING.
 

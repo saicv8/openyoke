@@ -37,9 +37,6 @@ pub const OUTPUT_LIMIT: &str = "the model reached its output limit for one reply
 /// The reason given when a stream just stops without saying why.
 pub const DROPPED: &str = "the connection closed before the reply finished";
 
-/// The reason given when a generation is cancelled.
-pub const STOPPED: &str = "the reply was stopped";
-
 /// How the lines of a stream are framed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Framing {
@@ -120,17 +117,6 @@ pub enum Ending {
     Broken(String),
     /// The generation was cancelled.
     Cancelled,
-}
-
-impl Ending {
-    /// Why the answer stops short, worded for the user. `None` when it doesn't.
-    pub fn cutoff(&self) -> Option<String> {
-        match self {
-            Ending::Done(reason) => reason.cutoff(),
-            Ending::Broken(reason) => Some(reason.clone()),
-            Ending::Cancelled => Some(STOPPED.to_string()),
-        }
-    }
 }
 
 /// Send a request, unless the generation is cancelled first. `None` means it
@@ -454,27 +440,20 @@ mod tests {
 
     #[test]
     fn a_finished_reply_has_no_cutoff() {
-        assert_eq!(Ending::Done(StopReason::EndTurn).cutoff(), None);
-        assert_eq!(Ending::Done(StopReason::ToolUse).cutoff(), None);
+        assert_eq!(StopReason::EndTurn.cutoff(), None);
+        assert_eq!(StopReason::ToolUse.cutoff(), None);
     }
 
     #[test]
-    fn every_other_ending_says_why_the_answer_stops_short() {
+    fn every_other_stop_reason_says_why_the_answer_stops_short() {
         assert_eq!(
-            Ending::Done(StopReason::MaxTokens).cutoff().as_deref(),
+            StopReason::MaxTokens.cutoff().as_deref(),
             Some(OUTPUT_LIMIT)
         );
         assert_eq!(
-            Ending::Broken(DROPPED.into()).cutoff().as_deref(),
-            Some(DROPPED)
-        );
-        assert_eq!(Ending::Cancelled.cutoff().as_deref(), Some(STOPPED));
-        assert_eq!(
-            Ending::Done(StopReason::Other(
-                "Gemini stopped the reply (SAFETY)".into()
-            ))
-            .cutoff()
-            .as_deref(),
+            StopReason::Other("Gemini stopped the reply (SAFETY)".into())
+                .cutoff()
+                .as_deref(),
             Some("Gemini stopped the reply (SAFETY)")
         );
         for reason in [

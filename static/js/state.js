@@ -25,7 +25,4 @@ export const state = {
   // by double-clicking empty canvas so the root appears where the user clicked.
   // Null means "lay it out automatically" (the + New thread button's behaviour).
   newRootPos: null,
-  // The placeholder node shown while an answer streams in (see PENDING_ID in
-  // graph.js). Null when nothing is generating.
-  pendingNode: null,
 };

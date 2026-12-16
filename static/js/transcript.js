@@ -1,7 +1,7 @@
 // The side panel: the selected branch's transcript, and the divider that
 // resizes the panel.
 import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
-import { cardById, PENDING_ID } from './graph.js';
+import { cardById } from './graph.js';
 import { renderMarkdown } from './markdown.js';
 import { state } from './state.js';
 import { PROVIDERS, splitModel, truncate } from './util.js';
@@ -40,13 +40,50 @@ function bubble(text, role) {
   return node;
 }
 
-/// Shown under an answer that stopped early, so a half-written reply can't be
-/// mistaken for a complete one. Null for the normal case.
-function truncationNote(status) {
-  if (status?.kind !== 'truncated') return null;
+/// What became of an answer that didn't finish normally, so a half-written
+/// reply can't be mistaken for a complete one. Null for the normal case.
+function statusText(status) {
+  switch (status?.kind) {
+    case 'truncated':
+      return `This answer is incomplete — ${status.reason}.`;
+    case 'stopped':
+      return 'This answer was stopped.';
+    case 'interrupted':
+      return 'This answer was interrupted: OpenYoke closed while it was being written.';
+    case 'failed':
+      return `This question failed — ${status.error}`;
+    default:
+      return null;
+  }
+}
+
+/// Whether a node can be asked again in place, as the backend allows: it didn't
+/// finish, and nothing has been asked under it.
+function canRetry(node) {
+  if (!['failed', 'stopped', 'interrupted'].includes(node.status?.kind)) return false;
+  return ![...state.nodeIndex.values()].some((n) => n.parentId === node.id);
+}
+
+/// The note under an answer that didn't finish normally, with a Retry button
+/// where it can be asked again (nodes.js handles the click).
+function statusNote(node) {
+  const text = statusText(node.status);
+  if (!text) return null;
   const note = document.createElement('div');
-  note.className = 'msg-truncated';
-  note.textContent = `This answer is incomplete — ${status.reason}.`;
+  note.className = 'msg-status';
+  const words = document.createElement('span');
+  words.textContent = text;
+  note.appendChild(words);
+  if (canRetry(node)) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'msg-retry';
+    retry.dataset.retry = String(node.id);
+    retry.textContent = 'Retry';
+    retry.title = 'Ask this question again, with the model chosen now';
+    retry.disabled = state.generating;
+    note.appendChild(retry);
+  }
   return note;
 }
 
@@ -114,16 +151,21 @@ export function renderPanel(scroll = 'question') {
       selectedQuestion = question;
     }
     transcript.appendChild(question);
-    const answer = bubble(n.answer, 'assistant');
     // Tag the in-flight bubble so streaming tokens can find it again after any
     // re-render — that's what lets the user click away and back without losing
-    // the live answer.
-    if (n.id === PENDING_ID) {
-      answer.classList.add('streaming');
-      if (!n.answer) answer.textContent = '…';
+    // the live answer. An answer that ended with no text at all shows only the
+    // note saying why.
+    const streaming = n.status?.kind === 'streaming';
+    if (n.answer || streaming || !statusText(n.status)) {
+      const answer = bubble(n.answer, 'assistant');
+      if (streaming) {
+        answer.classList.add('streaming');
+        answer.dataset.nodeId = String(n.id);
+        if (!n.answer) answer.textContent = '…';
+      }
+      transcript.appendChild(answer);
     }
-    transcript.appendChild(answer);
-    const note = truncationNote(n.status);
+    const note = statusNote(n);
     if (note) transcript.appendChild(note);
     // Caption each answer with the model that produced it — a thread can mix
     // models turn to turn, so this isn't derivable from the active picker.
