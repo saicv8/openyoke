@@ -1,5 +1,5 @@
 // Asking a question (which creates a child of the selected node), stopping
-// the answer, asking an unfinished one again, and deleting nodes.
+// the answer, asking one again or edited, and deleting nodes.
 import { Channel, invoke } from './api.js';
 import {
   createConversation,
@@ -26,6 +26,7 @@ let running = null;
 
 function setGenerating(generating) {
   state.generating = generating;
+  if (generating) state.editingNodeId = null; // started events re-render the panel
   // While an answer streams, Ask becomes Stop.
   nodeSend.disabled = false;
   nodeSend.textContent = generating ? 'Stop' : 'Ask';
@@ -35,7 +36,9 @@ function setGenerating(generating) {
   nodePrompt.disabled = generating;
   nodeDelete.disabled = generating;
   newThreadButton.disabled = generating;
-  document.querySelectorAll('.msg-retry, .msg-retry-with').forEach((control) => { control.disabled = generating; });
+  document.querySelectorAll('.msg-retry, .msg-retry-with, .msg-edit-open').forEach((control) => {
+    control.disabled = generating;
+  });
 }
 
 /// Put a node the backend sent on screen, or bring the one there up to date.
@@ -261,6 +264,50 @@ async function retry(nodeId, model = null) {
   }
 }
 
+// --- Editing a question ----------------------------------------------------
+
+/// Open a question in the transcript for editing.
+function startEdit(nodeId) {
+  if (state.generating || !state.nodeIndex.has(nodeId)) return;
+  state.editingNodeId = nodeId;
+  renderPanel('keep');
+  const box = transcript.querySelector('.msg-edit-box');
+  if (box) {
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+}
+
+/// Close the editor, changing nothing.
+function cancelEdit() {
+  if (state.editingNodeId == null) return;
+  state.editingNodeId = null;
+  renderPanel('keep');
+  nodePrompt.focus();
+}
+
+/// Ask the edited question as a new node beside the original, with the model
+/// and options the composer has chosen, as for any new question. The
+/// original and its branch stay as they are. An unchanged question changes
+/// nothing (Retry asks the same question again).
+async function submitEdit(nodeId, text) {
+  const node = state.nodeIndex.get(nodeId);
+  const question = text.trim();
+  if (!node || !question || state.generating) return;
+  if (question === node.question.trim()) {
+    cancelEdit();
+    return;
+  }
+  state.editingNodeId = null;
+  await send({
+    conversationId: state.currentConversationId,
+    parentId: node.parentId,
+    question,
+    pos: placeChild(node.parentId),
+    siblingOf: node.id,
+  });
+}
+
 async function deleteSelectedNode() {
   if (state.generating) return; // don't race a delete against a generation
   if (state.selectedNodeId == null) return;
@@ -311,6 +358,34 @@ nodeDelete.addEventListener('click', deleteSelectedNode);
 transcript.addEventListener('click', (event) => {
   const button = event.target.closest('.msg-retry');
   if (button) retry(Number(button.dataset.retry));
+});
+transcript.addEventListener('click', (event) => {
+  const open = event.target.closest('.msg-edit-open');
+  if (open) startEdit(Number(open.dataset.edit));
+  if (event.target.closest('.msg-edit-cancel')) cancelEdit();
+});
+transcript.addEventListener('submit', (event) => {
+  const form = event.target.closest('.msg-edit');
+  if (!form) return;
+  event.preventDefault();
+  submitEdit(Number(form.dataset.edit), form.querySelector('.msg-edit-box').value);
+});
+transcript.addEventListener('keydown', (event) => {
+  if (!event.target.closest('.msg-edit-box')) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    cancelEdit();
+  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    event.target.closest('.msg-edit').requestSubmit();
+  }
+});
+// ↑ in an empty composer opens the last question on screen for editing.
+nodePrompt.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowUp' || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
+  if (nodePrompt.value !== '' || state.generating || state.selectedNodeId == null) return;
+  event.preventDefault();
+  startEdit(state.selectedNodeId);
 });
 transcript.addEventListener('change', (event) => {
   const picker = event.target.closest('.msg-retry-with');

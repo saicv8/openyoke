@@ -157,6 +157,9 @@ being one question + answer.
   beside the original, which stays, so you can compare the two in the graph. An
   answer that failed or was stopped, with nothing asked under it, is replaced in
   its place instead.
+- **Edit:** click **Edit** beside a question (or press **↑** in an empty box to
+  edit the last one), change it, and **Ask**. The edited question becomes a new
+  branch beside the original, which stays as it was. **Esc** cancels.
 - **Continue a line of thought:** click the node you want to build on, then ask —
   a new child node appears beneath it.
 - **Branch:** click an *earlier* node and ask something different. That node now
@@ -235,9 +238,9 @@ Milestones, epics and what we've explicitly ruled out live in
 **[ROADMAP.md](ROADMAP.md)**; the principles behind those calls are in
 **[VISION.md](VISION.md)**.
 
-Up next in **v0.2.0 — "A graph you can live in"**: edit a question as a new
-branch, navigate large trees (collapse, tidy layout, in-conversation
-search), and full keyboard/accessibility support.
+Up next in **v0.2.0 — "A graph you can live in"**: navigate large trees
+(collapse, tidy layout, in-conversation search), and full keyboard/accessibility
+support.
 
 ## Contributing
 
