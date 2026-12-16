@@ -20,6 +20,8 @@ export const state = {
   // --- The open conversation's graph ---
   nodeIndex: new Map(), // id -> node object (active conversation only)
   selectedNodeId: null, // null = virtual root (new thread)
+  // The node whose question is open for editing in the transcript, if any.
+  editingNodeId: null,
   generating: false,
   // Where the next unconnected root should land, set when a new thread is started
   // by double-clicking empty canvas so the root appears where the user clicked.

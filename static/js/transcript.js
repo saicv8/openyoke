@@ -115,6 +115,54 @@ function retryWithPicker(node) {
   return picker;
 }
 
+/// A question in the transcript, with an Edit button beside it. nodes.js
+/// handles the click.
+function questionTurn(node) {
+  const turn = document.createElement('div');
+  turn.className = 'turn-question';
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'msg-edit-open';
+  edit.dataset.edit = String(node.id);
+  edit.textContent = 'Edit';
+  edit.title = 'Edit this question and ask it as a new branch. The original stays. (↑ in an empty box edits the last one.)';
+  edit.disabled = state.generating;
+  turn.appendChild(edit);
+  turn.appendChild(bubble(node.question, 'user'));
+  return turn;
+}
+
+/// The question open for editing, in place of its bubble. Asking it adds a
+/// new branch beside the original; Cancel or Esc leaves everything as it was.
+/// nodes.js handles both.
+function questionEditor(node) {
+  const form = document.createElement('form');
+  form.className = 'msg-edit';
+  form.dataset.edit = String(node.id);
+  const box = document.createElement('textarea');
+  box.className = 'msg-edit-box';
+  box.value = node.question;
+  box.rows = Math.min(8, Math.max(2, node.question.split('\n').length));
+  box.setAttribute('aria-label', 'Edit the question');
+  form.appendChild(box);
+  const row = document.createElement('div');
+  row.className = 'msg-edit-actions';
+  const hint = document.createElement('span');
+  hint.className = 'msg-edit-hint';
+  hint.textContent = 'Asks it as a new branch beside the original · Esc cancels';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'msg-edit-cancel';
+  cancel.textContent = 'Cancel';
+  const ask = document.createElement('button');
+  ask.type = 'submit';
+  ask.className = 'primary';
+  ask.textContent = 'Ask';
+  row.append(hint, cancel, ask);
+  form.appendChild(row);
+  return form;
+}
+
 /// The line under an answer: a muted "● Provider · model-id" for the model
 /// that wrote it (left out for nodes from before models were recorded), and,
 /// once it has finished, the ways to ask it again. Plain Retry sits in the
@@ -182,11 +230,12 @@ export function renderPanel(scroll = 'question') {
   panelTitle.textContent = truncate(node ? node.question : 'Node', 40) || 'Node';
   let selectedQuestion = null;
   displayPath(state.selectedNodeId).forEach((n) => {
-    const question = bubble(n.question, 'user');
+    const question = n.id === state.editingNodeId ? questionEditor(n) : questionTurn(n);
     // The selected node is the last link in the chain; mark its question so it
     // reads as "this is the turn you clicked" among its ancestors.
     if (n.id === state.selectedNodeId) {
       question.classList.add('current');
+      question.querySelector('.message.user')?.classList.add('current');
       selectedQuestion = question;
     }
     transcript.appendChild(question);
@@ -218,6 +267,7 @@ export function renderPanel(scroll = 'question') {
 export function selectNode(id, scroll = 'question') {
   if (state.selectedNodeId != null) cardById.get(state.selectedNodeId)?.classList.remove('selected');
   state.selectedNodeId = id;
+  state.editingNodeId = null; // an open edit belongs to the branch on screen
   if (id != null) cardById.get(id)?.classList.add('selected');
   renderPanel(scroll);
 }

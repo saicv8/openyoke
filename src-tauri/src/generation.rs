@@ -82,9 +82,10 @@ pub struct Job {
     /// under it, can be asked again this way.
     #[serde(default)]
     pub retry_of: Option<u64>,
-    /// Ask this node's question again as a new node beside it: the same
-    /// parent and question, so the same context, with a new id and this
-    /// job's model, options and position. The original is left as it is.
+    /// Ask beside this node: a new node under the same parent, so with the
+    /// same context, and with this job's model, options and position. With
+    /// no `question` it's the same question again (a retry); with one, it's
+    /// the question edited. The original is left as it is.
     #[serde(default)]
     pub sibling_of: Option<u64>,
 }
@@ -464,8 +465,9 @@ fn ask(conversation: &mut Conversation, job: &Job, now: u64) -> Result<Node, Str
     Ok(node)
 }
 
-/// Ask node `id`'s question again as a new `Streaming` node beside it, under
-/// the same parent, so the model sees exactly what it saw the first time.
+/// Ask beside node `id`: a new `Streaming` node under the same parent, so the
+/// model sees exactly what it saw the first time. The question is the job's
+/// if it has one (an edit), otherwise the original's (a retry).
 fn ask_beside(
     conversation: &mut Conversation,
     id: u64,
@@ -474,9 +476,14 @@ fn ask_beside(
 ) -> Result<Node, String> {
     let original =
         tree::find_node(&conversation.nodes, id).ok_or_else(|| format!("Node {id} not found"))?;
+    let question = if job.question.trim().is_empty() {
+        original.question.clone()
+    } else {
+        job.question.clone()
+    };
     let job = Job {
         parent_id: original.parent_id,
-        question: original.question.clone(),
+        question,
         ..job.clone()
     };
     ask(conversation, &job, now)
@@ -1275,6 +1282,46 @@ mod tests {
             "and so does what was asked under it"
         );
         assert_eq!(world.conversation().meta.active_leaf, Some(4));
+    }
+
+    #[test]
+    fn an_edited_question_is_asked_beside_the_original() {
+        let world = World::new();
+        world.add(Node {
+            id: 1,
+            question: "root".into(),
+            answer: "r".into(),
+            ..Default::default()
+        });
+        let mut original = Node {
+            id: 2,
+            parent_id: Some(1),
+            question: "What is Rust?".into(),
+            answer: "A language.".into(),
+            ..Default::default()
+        };
+        original.normalize(); // as it's saved
+        world.add(original.clone());
+        world.add(Node {
+            id: 3,
+            parent_id: Some(2),
+            question: "Who made it?".into(),
+            answer: "Mozilla.".into(),
+            ..Default::default()
+        });
+        let edited = Job {
+            sibling_of: Some(2),
+            parent_id: None,
+            ..job("What is Rust, in one sentence?")
+        };
+        let node = world
+            .ask(&edited, &answers(vec![text("A systems language.")]))
+            .unwrap();
+
+        assert_eq!((node.id, node.parent_id), (4, Some(1)));
+        assert_eq!(node.question, "What is Rust, in one sentence?");
+        assert_eq!(world.node(2), original, "the original is untouched");
+        assert_eq!(world.node(3).parent_id, Some(2), "and so is its branch");
     }
 
     #[test]

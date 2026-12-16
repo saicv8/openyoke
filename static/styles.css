@@ -931,6 +931,62 @@ button.danger-solid:hover {
   box-shadow: 0 0 0 1.5px var(--accent);
 }
 
+/* A question with its Edit button beside it. The button shows on the turn
+   you're on, and on the others while the pointer or keyboard is on them. */
+.turn-question {
+  align-self: flex-end;
+  max-width: 88%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.turn-question .message.user {
+  align-self: auto;
+  max-width: none;
+  min-width: 0;
+}
+.msg-edit-open {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  font-size: var(--fs-xs);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.turn-question.current .msg-edit-open,
+.turn-question:hover .msg-edit-open,
+.msg-edit-open:focus-visible {
+  opacity: 1;
+}
+.msg-edit-open:disabled {
+  visibility: hidden;
+}
+
+/* A question open for editing, in place of its bubble. */
+.msg-edit {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.msg-edit-box {
+  resize: vertical;
+  font-size: var(--fs-md);
+}
+.msg-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.msg-edit-hint {
+  margin-right: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
 .message.assistant {
   align-self: stretch;
 }
