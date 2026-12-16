@@ -22,3 +22,6 @@ regex = "1"
 # cancellation token. Tauri already runs on tokio.
 tokio = { version = "1", features = ["macros", "rt"] }
 tokio-util = "0.7"
+# The system's own folder picker, for choosing the storage folder. Called from
+# Rust only: the window is granted no dialog permissions.
+tauri-plugin-dialog = "2"

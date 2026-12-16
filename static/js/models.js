@@ -1,13 +1,18 @@
-// The Models tab: installed models, pulling new ones, and the library catalog.
-// Also fills the model picker in the sidebar.
+// The Models page: installed models, pulling new ones, and the library
+// catalog. Also fills the composer's model picker, and says in the sidebar
+// whether Ollama answered.
 import { Channel, invoke } from './api.js';
 import { capabilityLabels } from './capabilities.js';
 import { confirmDialog } from './dialogs.js';
 import { modelSelect, statusDiv } from './dom.js';
+import { onPage } from './pages.js';
 import { baseUrl } from './settings.js';
 import { state } from './state.js';
 
-// --- Models tab elements ----------------------------------------------------
+const ollamaStatus = document.getElementById('ollama-status');
+const ollamaState = document.getElementById('ollama-state');
+
+// --- Models page elements ---------------------------------------------------
 const refreshButton = document.getElementById('refresh-models');
 const installedModelsDiv = document.getElementById('installed-models');
 const pullForm = document.getElementById('pull-form');
@@ -23,8 +28,18 @@ const catalogSearch = document.getElementById('catalog-search');
 let installed = new Map();
 
 // ============================================================================
-// Models tab (unchanged behaviour)
+// Models page
 // ============================================================================
+
+/// Show in the sidebar whether Ollama answered the last listing.
+function showOllama(reachable) {
+  const url = baseUrl();
+  ollamaStatus.dataset.state = reachable ? 'connected' : 'unreachable';
+  ollamaStatus.title = reachable
+    ? `Ollama is running at ${url}`
+    : `Can't reach Ollama at ${url}. Start Ollama, or check its URL in Settings → Providers.`;
+  ollamaState.textContent = reachable ? ': connected' : ': not reachable';
+}
 
 export async function fetchModels() {
   statusDiv.textContent = 'Loading models...';
@@ -35,6 +50,7 @@ export async function fetchModels() {
 
     // Ollama models feed the Models tab and the catalog's "installed" checks.
     const ollama = groups.find((g) => g.provider === 'ollama');
+    showOllama(Boolean(ollama && ollama.reachable));
     installed = new Map(((ollama && ollama.models) || []).map((model) => [model.id, model]));
 
     const desired = modelSelect.value || state.savedDefaultModel;
@@ -74,6 +90,7 @@ export async function fetchModels() {
     }
   } catch (error) {
     statusDiv.textContent = `Could not load models: ${error}`;
+    showOllama(false);
   }
 }
 
@@ -258,3 +275,7 @@ function renderCatalogCards(query) {
 catalogSearch.addEventListener('input', () => renderCatalogCards(catalogSearch.value.trim()));
 
 refreshButton.addEventListener('click', fetchModels);
+onPage('shown', 'models', () => {
+  renderInstalledModels();
+  renderCatalog();
+});

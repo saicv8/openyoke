@@ -12,7 +12,8 @@ import { confirmDialog, confirmOpen } from './dialogs.js';
 import { modelSelect, newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCardAnswer } from './graph.js';
 import { renderMarkdown } from './markdown.js';
-import { baseUrl, settingsOpen } from './settings.js';
+import { currentPage } from './pages.js';
+import { baseUrl } from './settings.js';
 import { state } from './state.js';
 import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
 
@@ -129,7 +130,7 @@ async function send({
     if (conversationId !== state.currentConversationId) return;
     // Stay at the tail they were reading if they're still on this node;
     // otherwise don't move their view.
-    renderPanel(state.selectedNodeId === node.id ? 'bottom' : 'keep');
+    renderPanel(state.activeLeaf === node.id ? 'bottom' : 'keep');
   };
 
   // Repaint the answer at most once per frame. Markdown renders live; partial
@@ -233,7 +234,7 @@ async function askNext(question) {
     const created = await createConversation();
     if (!created) return;
   }
-  const parentId = state.selectedNodeId; // may be null (virtual root)
+  const parentId = state.activeLeaf; // may be null (virtual root)
   // A root started by double-clicking the canvas lands where it was clicked;
   // otherwise fall back to automatic layout. Consume it either way.
   const pos = parentId == null && state.newRootPos ? state.newRootPos : placeChild(parentId);
@@ -310,8 +311,8 @@ async function submitEdit(nodeId, text) {
 
 async function deleteSelectedNode() {
   if (state.generating) return; // don't race a delete against a generation
-  if (state.selectedNodeId == null) return;
-  const node = state.nodeIndex.get(state.selectedNodeId);
+  if (state.activeLeaf == null) return;
+  const node = state.nodeIndex.get(state.activeLeaf);
   if (!node) return;
   const ok = await confirmDialog('This deletes the node and all of its follow-ups.', {
     title: 'Delete node?',
@@ -322,10 +323,10 @@ async function deleteSelectedNode() {
   const convId = state.currentConversationId;
   const parentId = node.parentId;
   try {
-    const result = await invoke('delete_node', { conversationId: convId, nodeId: state.selectedNodeId });
+    const result = await invoke('delete_node', { conversationId: convId, nodeId: state.activeLeaf });
     pruneNodes(convId, result.removedIds);
     if (convId === state.currentConversationId) {
-      state.selectedNodeId = null;
+      state.activeLeaf = null;
       renderGraph();
       // Land on the parent, else any surviving node. Leaving nothing selected
       // while the canvas still has nodes would re-expose root-level creation,
@@ -345,12 +346,12 @@ nodeForm.addEventListener('submit', (event) => {
   if (state.generating) stopGenerating(); // the button reads Stop meanwhile
   else askNext(nodePrompt.value);
 });
-// Esc stops an answer, unless a dialog is open: then Esc closes the dialog
-// (settings.js). Listening on window in the capture phase runs this first,
-// while the dialog is still there to see.
+// Esc stops an answer, unless a dialog or another page is open: then Esc
+// closes the dialog or goes back to the chat (pages.js). Listening on window
+// in the capture phase runs this first, while the dialog is still there to see.
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !state.generating) return;
-  if (confirmOpen() || settingsOpen()) return;
+  if (confirmOpen() || currentPage() !== 'chat') return;
   event.preventDefault();
   stopGenerating();
 }, true);
@@ -383,9 +384,9 @@ transcript.addEventListener('keydown', (event) => {
 // ↑ in an empty composer opens the last question on screen for editing.
 nodePrompt.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowUp' || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
-  if (nodePrompt.value !== '' || state.generating || state.selectedNodeId == null) return;
+  if (nodePrompt.value !== '' || state.generating || state.activeLeaf == null) return;
   event.preventDefault();
-  startEdit(state.selectedNodeId);
+  startEdit(state.activeLeaf);
 });
 transcript.addEventListener('change', (event) => {
   const picker = event.target.closest('.msg-retry-with');

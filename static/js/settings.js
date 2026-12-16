@@ -1,8 +1,8 @@
-// The Settings dialog and the settings it edits. Every field autosaves.
-import { invoke } from './api.js';
-import { closeConfirm, confirmOpen } from './dialogs.js';
+// The Settings page and the settings it edits. Every field autosaves.
+import { getVersion, invoke } from './api.js';
 import { modelSelect, statusDiv } from './dom.js';
 import { fetchModels, renderCatalog } from './models.js';
+import { onPage } from './pages.js';
 import { state } from './state.js';
 
 const baseUrlInput = document.getElementById('base-url');
@@ -13,45 +13,36 @@ const openaiBaseInput = document.getElementById('openai-base');
 const googleKeyInput = document.getElementById('google-key');
 const systemPromptInput = document.getElementById('system-prompt');
 
-// --- Settings dialog --------------------------------------------------------
-// Every field in here autosaves as it's edited, so opening and closing the
-// dialog is free — there's nothing to commit and nothing to discard.
-const settingsModal = document.getElementById('settings-modal');
-const settingsDialog = settingsModal.querySelector('.modal-settings');
-const openSettingsButton = document.getElementById('open-settings');
-const closeSettingsButton = document.getElementById('settings-close');
-const settingsDoneButton = document.getElementById('settings-done');
+// --- Sections ---------------------------------------------------------------
+// One section at a time, picked from the list down the side.
+const sectionTabs = document.querySelectorAll('.settings-tab');
+const sections = document.querySelectorAll('.settings-section');
 
-function openSettings() {
-  settingsModal.classList.remove('hidden');
-  settingsDialog.focus(); // land inside the dialog without pre-selecting a field
+function showSection(name) {
+  sections.forEach((section) => {
+    section.hidden = section.dataset.section !== name;
+  });
+  sectionTabs.forEach((tab) => {
+    const here = tab.dataset.section === name;
+    tab.classList.toggle('active', here);
+    if (here) tab.setAttribute('aria-current', 'true');
+    else tab.removeAttribute('aria-current');
+  });
 }
 
-function closeSettings() {
-  flushAutosave(); // don't sit on a pending debounce once it's out of sight
-  settingsModal.classList.add('hidden');
-  openSettingsButton.focus();
-}
+sectionTabs.forEach((tab) => tab.addEventListener('click', () => showSection(tab.dataset.section)));
+showSection('general');
 
-/// Whether the settings dialog is showing.
-export function settingsOpen() {
-  return !settingsModal.classList.contains('hidden');
-}
-
-openSettingsButton.addEventListener('click', openSettings);
-closeSettingsButton.addEventListener('click', closeSettings);
-settingsDoneButton.addEventListener('click', closeSettings);
-settingsModal.addEventListener('click', (event) => {
-  if (event.target === settingsModal) closeSettings(); // click backdrop = close
+// Leaving the page shouldn't sit on a half-finished debounce.
+onPage('left', 'settings', () => {
+  if (autosaveTimer) flushAutosave();
 });
 
-// Escape closes the topmost dialog. The storage gate is deliberately absent:
-// it's required, so there's nothing to escape to.
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  if (confirmOpen()) closeConfirm(false);
-  else if (settingsOpen()) closeSettings();
-});
+getVersion()
+  .then((version) => {
+    document.getElementById('app-version').textContent = version;
+  })
+  .catch(() => {}); // About just shows the name
 
 export function baseUrl() {
   return baseUrlInput.value.trim();
