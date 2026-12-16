@@ -33,7 +33,8 @@ function closeSettings() {
   openSettingsButton.focus();
 }
 
-function settingsOpen() {
+/// Whether the settings dialog is showing.
+export function settingsOpen() {
   return !settingsModal.classList.contains('hidden');
 }
 
