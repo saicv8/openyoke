@@ -1,6 +1,6 @@
 // The side panel: the selected branch's transcript, and the divider that
 // resizes the panel.
-import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
+import { modelSelect, newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import { cardById } from './graph.js';
 import { renderMarkdown } from './markdown.js';
 import { state } from './state.js';
@@ -58,8 +58,9 @@ function statusText(status) {
 }
 
 /// Whether a node can be asked again in place, as the backend allows: it didn't
-/// finish, and nothing has been asked under it.
-function canRetry(node) {
+/// finish, and nothing has been asked under it. Any other node is asked again
+/// as a new sibling beside it.
+export function canRetryInPlace(node) {
   if (!['failed', 'stopped', 'interrupted'].includes(node.status?.kind)) return false;
   return ![...state.nodeIndex.values()].some((n) => n.parentId === node.id);
 }
@@ -74,31 +75,69 @@ function statusNote(node) {
   const words = document.createElement('span');
   words.textContent = text;
   note.appendChild(words);
-  if (canRetry(node)) {
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'msg-retry';
-    retry.dataset.retry = String(node.id);
-    retry.textContent = 'Retry';
-    retry.title = 'Ask this question again, with the model chosen now';
-    retry.disabled = state.generating;
-    note.appendChild(retry);
-  }
+  if (canRetryInPlace(node)) note.appendChild(retryButton(node));
   return note;
 }
 
-/// A muted "● Provider · model-id" line shown under an answer in the transcript.
-/// Null for pre-tracking nodes with no recorded model.
-function modelCaption(model) {
-  const { provider, id } = splitModel(model);
-  if (!id) return null;
-  const caption = document.createElement('div');
-  caption.className = `msg-model provider-${provider}`;
-  const dot = document.createElement('span');
-  dot.className = 'model-dot';
-  caption.appendChild(dot);
-  caption.appendChild(document.createTextNode(`${PROVIDERS[provider] || provider} · ${id}`));
-  return caption;
+/// Retry: ask the question again with the same model and options. nodes.js
+/// handles the click, in place or as a sibling (see canRetryInPlace).
+function retryButton(node) {
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'msg-retry';
+  retry.dataset.retry = String(node.id);
+  retry.textContent = 'Retry';
+  retry.title = canRetryInPlace(node)
+    ? 'Ask this question again in its place, with the same model'
+    : 'Ask this question again beside this answer, with the same model. This answer stays.';
+  retry.disabled = state.generating;
+  return retry;
+}
+
+/// "Retry with…": the models the picker offers, grouped the same way. Picking
+/// one asks the question again with that model.
+function retryWithPicker(node) {
+  const picker = document.createElement('select');
+  picker.className = 'msg-retry-with';
+  picker.dataset.retry = String(node.id);
+  picker.setAttribute('aria-label', 'Retry with another model');
+  picker.title = canRetryInPlace(node)
+    ? 'Ask this question again in its place, with another model'
+    : 'Ask this question again beside this answer, with another model. This answer stays.';
+  const prompt = document.createElement('option');
+  prompt.value = '';
+  prompt.textContent = 'Retry with…';
+  prompt.disabled = true;
+  picker.appendChild(prompt);
+  [...modelSelect.children].forEach((child) => picker.appendChild(child.cloneNode(true)));
+  picker.selectedIndex = 0;
+  picker.disabled = state.generating;
+  return picker;
+}
+
+/// The line under an answer: a muted "● Provider · model-id" for the model
+/// that wrote it (left out for nodes from before models were recorded), and,
+/// once it has finished, the ways to ask it again. Plain Retry sits in the
+/// status note instead when the answer would be replaced in place.
+function answerFooter(node) {
+  const { provider, id } = splitModel(node.model);
+  const footer = document.createElement('div');
+  footer.className = `msg-model provider-${provider}`;
+  if (node.id === state.selectedNodeId) footer.classList.add('current');
+  if (id) {
+    const dot = document.createElement('span');
+    dot.className = 'model-dot';
+    footer.appendChild(dot);
+    footer.appendChild(document.createTextNode(`${PROVIDERS[provider] || provider} · ${id}`));
+  }
+  if (node.status?.kind !== 'streaming') {
+    const actions = document.createElement('span');
+    actions.className = 'msg-actions';
+    if (!canRetryInPlace(node)) actions.appendChild(retryButton(node));
+    actions.appendChild(retryWithPicker(node));
+    footer.appendChild(actions);
+  }
+  return footer;
 }
 
 /// Land the panel on the turn the user just selected: its question at the top,
@@ -169,8 +208,7 @@ export function renderPanel(scroll = 'question') {
     if (note) transcript.appendChild(note);
     // Caption each answer with the model that produced it — a thread can mix
     // models turn to turn, so this isn't derivable from the active picker.
-    const caption = modelCaption(n.model);
-    if (caption) transcript.appendChild(caption);
+    transcript.appendChild(answerFooter(n));
   });
   if (scroll === 'bottom') transcript.scrollTop = transcript.scrollHeight;
   else if (scroll === 'keep') transcript.scrollTop = priorScroll;

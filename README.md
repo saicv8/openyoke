@@ -151,8 +151,12 @@ being one question + answer.
   type in the **Ask the next question…** box, and hit **Ask**. Your question
   becomes the first node and the answer streams in live.
 - **Stop:** while an answer streams, **Ask** becomes **Stop** (or press **Esc**).
-  What it has written so far is kept. A stopped or failed answer offers **Retry**,
-  which asks the same question again in the same place.
+  What it has written so far is kept.
+- **Retry:** under each answer, **Retry** asks the same question again with the
+  same model, and **Retry with…** picks another one. The new answer is a sibling
+  beside the original, which stays, so you can compare the two in the graph. An
+  answer that failed or was stopped, with nothing asked under it, is replaced in
+  its place instead.
 - **Continue a line of thought:** click the node you want to build on, then ask —
   a new child node appears beneath it.
 - **Branch:** click an *earlier* node and ask something different. That node now
@@ -231,8 +235,8 @@ Milestones, epics and what we've explicitly ruled out live in
 **[ROADMAP.md](ROADMAP.md)**; the principles behind those calls are in
 **[VISION.md](VISION.md)**.
 
-Up next in **v0.2.0 — "A graph you can live in"**: regenerate an answer or
-edit a question as a new branch, navigate large trees (collapse, tidy layout, in-conversation
+Up next in **v0.2.0 — "A graph you can live in"**: edit a question as a new
+branch, navigate large trees (collapse, tidy layout, in-conversation
 search), and full keyboard/accessibility support.
 
 ## Contributing
