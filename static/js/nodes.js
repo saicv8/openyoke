@@ -1,5 +1,5 @@
-// Asking a question (which creates a child of the selected node), asking an
-// unfinished one again, and deleting nodes.
+// Asking a question (which creates a child of the selected node), stopping
+// the answer, asking an unfinished one again, and deleting nodes.
 import { Channel, invoke } from './api.js';
 import {
   createConversation,
@@ -8,11 +8,11 @@ import {
   syncConversation,
   titleFrom,
 } from './conversations.js';
-import { confirmDialog } from './dialogs.js';
+import { confirmDialog, confirmOpen } from './dialogs.js';
 import { modelSelect, newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCardAnswer } from './graph.js';
 import { renderMarkdown } from './markdown.js';
-import { baseUrl } from './settings.js';
+import { baseUrl, settingsOpen } from './settings.js';
 import { state } from './state.js';
 import { renderPanel, selectNode } from './transcript.js';
 
@@ -20,9 +20,18 @@ const nodeForm = document.getElementById('node-form');
 const nodeSend = document.getElementById('node-send');
 const webToggle = document.getElementById('web-toggle');
 
+// The generation running now, so Stop can name it: its id, and whether Stop
+// has been asked for. Null when nothing is generating.
+let running = null;
+
 function setGenerating(generating) {
   state.generating = generating;
-  nodeSend.disabled = generating;
+  // While an answer streams, Ask becomes Stop.
+  nodeSend.disabled = false;
+  nodeSend.textContent = generating ? 'Stop' : 'Ask';
+  nodeSend.title = generating ? 'Stop the answer and keep what it has written (Esc)' : '';
+  nodeSend.classList.toggle('primary', !generating);
+  nodeSend.classList.toggle('danger-solid', generating);
   nodePrompt.disabled = generating;
   nodeDelete.disabled = generating;
   newThreadButton.disabled = generating;
@@ -43,6 +52,24 @@ function showNode(conversationId, node) {
   addNodeCard(node);
   const parent = node.parentId != null ? state.nodeIndex.get(node.parentId) : null;
   if (parent) drawEdge(parent, node);
+}
+
+/// Ask the backend to stop `generation`. It answers false when the generation
+/// isn't registered yet; the `started` event asks again in that case.
+function cancel(generation) {
+  invoke('cancel_generation', { generationId: generation.id }).catch((error) => {
+    statusDiv.textContent = `Could not stop: ${error}`;
+  });
+}
+
+/// Stop the answer being written. What it has written so far is kept, and the
+/// node is saved as stopped.
+function stopGenerating() {
+  if (!running || running.stopping) return;
+  running.stopping = true;
+  nodeSend.disabled = true;
+  statusDiv.textContent = 'Stopping…';
+  cancel(running);
 }
 
 /// One line for the status bar about how a reply ended.
@@ -67,6 +94,8 @@ function describe(node) {
 /// position; otherwise a new node goes under `parentId` at `pos`.
 async function send({ conversationId, parentId, question, pos, retryOf = null }) {
   const wasEmpty = retryOf == null && state.nodeIndex.size === 0;
+  const generation = { id: crypto.randomUUID(), stopping: false };
+  running = generation;
   setGenerating(true);
   statusDiv.textContent = state.webSearchOn ? 'Searching the web…' : 'Generating…';
 
@@ -116,6 +145,8 @@ async function send({ conversationId, parentId, question, pos, retryOf = null })
         nodeId = event.node.id;
         showNode(conversationId, event.node);
         if (conversationId === state.currentConversationId) selectNode(nodeId);
+        // Stop was pressed before the backend had registered the generation.
+        if (generation.stopping) cancel(generation);
         break;
       case 'textDelta':
         answer += event.text;
@@ -137,7 +168,7 @@ async function send({ conversationId, parentId, question, pos, retryOf = null })
     const node = await invoke('send_message', {
       baseUrl: baseUrl(),
       request: {
-        generationId: crypto.randomUUID(),
+        generationId: generation.id,
         conversationId,
         parentId,
         question,
@@ -171,6 +202,7 @@ async function send({ conversationId, parentId, question, pos, retryOf = null })
     const shown = started && conversationId === state.currentConversationId && state.nodeIndex.get(nodeId);
     if (shown) settle({ ...shown, answer, status: { kind: 'failed', error: String(error) } });
   } finally {
+    running = null;
     setGenerating(false);
   }
 }
@@ -242,8 +274,18 @@ async function deleteSelectedNode() {
 
 nodeForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  askNext(nodePrompt.value);
+  if (state.generating) stopGenerating(); // the button reads Stop meanwhile
+  else askNext(nodePrompt.value);
 });
+// Esc stops an answer, unless a dialog is open: then Esc closes the dialog
+// (settings.js). Listening on window in the capture phase runs this first,
+// while the dialog is still there to see.
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !state.generating) return;
+  if (confirmOpen() || settingsOpen()) return;
+  event.preventDefault();
+  stopGenerating();
+}, true);
 nodeDelete.addEventListener('click', deleteSelectedNode);
 transcript.addEventListener('click', (event) => {
   const button = event.target.closest('.msg-retry');

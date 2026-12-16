@@ -136,8 +136,8 @@ impl GenerationRegistry {
         })
     }
 
-    /// Stop a running generation. False if there's none by that id.
-    #[allow(dead_code)] // the Stop button and `cancel_generation` come with #34
+    /// Stop a running generation. False if there's none by that id (it
+    /// finished, or hasn't started yet).
     pub fn cancel(&self, generation_id: &str) -> bool {
         match self.running.lock() {
             Ok(running) => running
@@ -383,6 +383,20 @@ impl Generation<'_> {
     }
 }
 
+/// Run `work` unless the generation is stopped first. Stopping drops `work`
+/// wherever it has got to: a web search, the request, or the stream, whose
+/// connection closes, which tells the provider to stop generating.
+pub async fn stoppable<F>(cancel: &CancellationToken, work: F) -> Result<Ending, String>
+where
+    F: std::future::Future<Output = Result<Ending, String>>,
+{
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Ok(Ending::Cancelled),
+        outcome = work => outcome,
+    }
+}
+
 /// How a reply ended, as a node's status. Text that arrived is always kept:
 /// a reply that breaks off after some of it is `Truncated`, not `Failed`.
 fn status_for(text: &str, outcome: Result<Ending, String>) -> NodeStatus {
@@ -523,7 +537,7 @@ mod tests {
     struct World {
         dir: TempDir,
         lock: Arc<WriteLock>,
-        registry: GenerationRegistry,
+        registry: Arc<GenerationRegistry>,
         events: Arc<StdMutex<Vec<UiEvent>>>,
     }
 
@@ -534,7 +548,7 @@ mod tests {
             World {
                 dir,
                 lock: Arc::new(WriteLock::new(())),
-                registry: GenerationRegistry::default(),
+                registry: Arc::default(),
                 events: Arc::default(),
             }
         }
@@ -987,6 +1001,71 @@ mod tests {
         assert!(
             !world.registry.cancel("g1"),
             "a finished generation can't be stopped"
+        );
+    }
+
+    /// What `cancel_generation` does, mid-reply.
+    #[test]
+    fn stopping_by_id_mid_reply_keeps_what_it_wrote() {
+        let world = World::new();
+        let registry = world.registry.clone();
+        let stop = Step::Run(Box::new(move || {
+            assert!(registry.cancel("g1"));
+        }));
+        let provider = MockProvider::new(
+            vec![
+                text("Once upon"),
+                stop,
+                text(" a time"),
+                Step::WaitForCancel,
+            ],
+            Err("unreachable".into()),
+        );
+        let node = world.ask(&job("story?"), &provider).unwrap();
+        assert_eq!(
+            (node.status, node.answer.as_str()),
+            (NodeStatus::Stopped, "Once upon")
+        );
+        assert_eq!(world.node(1).status, NodeStatus::Stopped);
+        assert_eq!(world.node(1).answer, "Once upon");
+        assert_eq!(world.heard(), ["started", "textDelta", "finished"]);
+        assert!(!world.registry.cancel("g1"), "it has left the registry");
+    }
+
+    /// A web search, or anything else before the stream, ends as soon as
+    /// the generation is stopped.
+    #[test]
+    fn stopping_before_any_text_ends_whatever_is_in_progress() {
+        let world = World::new();
+        let runner = Runner {
+            root: &world.dir.0,
+            write_lock: &world.lock,
+            registry: &world.registry,
+            ui: &deaf,
+            flush_every: Duration::ZERO,
+        };
+        let node = block_on(async {
+            let generation = runner.start(&job("q"), 100).unwrap();
+            let searching = std::future::pending::<Result<Ending, String>>();
+            world.registry.cancel("g1");
+            let outcome = stoppable(generation.cancel_token(), searching).await;
+            generation.finish(outcome)
+        })
+        .unwrap();
+        assert_eq!(
+            (node.status, node.answer.as_str()),
+            (NodeStatus::Stopped, "")
+        );
+        assert_eq!(world.node(1).status, NodeStatus::Stopped);
+    }
+
+    #[test]
+    fn work_that_finishes_is_not_stopped() {
+        let cancel = CancellationToken::new();
+        let done = async { Ok(Ending::Done(StopReason::EndTurn)) };
+        assert_eq!(
+            block_on(stoppable(&cancel, done)),
+            Ok(Ending::Done(StopReason::EndTurn))
         );
     }
 

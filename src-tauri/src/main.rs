@@ -382,11 +382,20 @@ async fn send_message(
         flush_every: generation::FLUSH_EVERY,
     };
     let mut generation = runner.start(&request, now_ms())?;
-    let outcome = match prepare(&settings, &request, &mut generation).await {
-        Ok((provider, chat)) => generation.stream(provider.as_ref(), &chat).await,
-        Err(error) => Err(error),
-    };
+    let cancel = generation.cancel_token().clone();
+    let outcome = generation::stoppable(&cancel, async {
+        let (provider, chat) = prepare(&settings, &request, &mut generation).await?;
+        generation.stream(provider.as_ref(), &chat).await
+    })
+    .await;
     generation.finish(outcome)
+}
+
+/// Stop a generation, keeping what it has written so far. False if there's
+/// none running by that id: it has finished, or hasn't started yet.
+#[tauri::command]
+fn cancel_generation(registry: State<'_, GenerationRegistry>, generation_id: String) -> bool {
+    registry.cancel(&generation_id)
 }
 
 /// What happens between saving the node and streaming its answer: find the
@@ -570,6 +579,7 @@ fn main() {
             create_conversation,
             update_conversation,
             send_message,
+            cancel_generation,
             update_node_position,
             delete_node,
             delete_conversation,
