@@ -1,9 +1,11 @@
 // The chat: the path from the root to the active node, read top to bottom.
+import { renderAnswer } from './answer.js';
 import { invoke } from './api.js';
 import { renderComposer } from './composer.js';
 import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { cardById } from './graph.js';
-import { renderMarkdown, SAFE_LINK_SCHEME } from './markdown.js';
+import { icon } from './icons.js';
+import { SAFE_LINK_SCHEME } from './markdown.js';
 import { fillModelOptions } from './picker.js';
 import { state } from './state.js';
 import { descendLatest, siblingsOf } from './tree.js';
@@ -33,7 +35,7 @@ function bubble(text, role) {
   const node = document.createElement('div');
   node.className = `message ${role}`;
   // Assistant answers are markdown; render them. User text stays literal.
-  if (role === 'assistant' && text) node.innerHTML = renderMarkdown(text);
+  if (role === 'assistant' && text) renderAnswer(node, text);
   else node.textContent = text || '(empty)';
   return node;
 }
@@ -78,21 +80,6 @@ function statusNote(node) {
 }
 
 // --- Message actions ---------------------------------------------------------
-
-const ICONS = {
-  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />',
-  check: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5" />',
-  retry: '<path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" />',
-  chevron: '<path d="M4.5 6.5 8 10l3.5-3.5" />',
-  branch: '<circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5" r="1.5" /><path d="M4.5 5v6M11.5 6.5c0 2.6-2.2 3.4-6 4.4" />',
-  edit: '<path d="M10.8 2.7 13.3 5.2 6 12.5H3.5V10z" />',
-  prev: '<path d="M10 3.5 5.5 8l4.5 4.5" />',
-  next: '<path d="M6 3.5 10.5 8 6 12.5" />',
-};
-
-function icon(name) {
-  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-}
 
 /// A small icon button for a message. Its label is its tooltip and its name.
 function iconButton(className, iconName, label) {
@@ -205,11 +192,7 @@ function sourceChips(node) {
       const linkable = SAFE_LINK_SCHEME.test(citation.url);
       const chip = document.createElement(linkable ? 'a' : 'span');
       chip.className = 'source-chip';
-      if (linkable) {
-        chip.href = citation.url;
-        chip.target = '_blank';
-        chip.rel = 'noopener noreferrer';
-      }
+      if (linkable) chip.href = citation.url; // opened in the browser by links.js
       chip.title = [citation.title, citation.url].filter(Boolean).join('\n');
       const number = document.createElement('span');
       number.className = 'source-n';
@@ -475,7 +458,35 @@ function switchTo(button) {
   (again && !again.disabled ? again : transcript.querySelector(`.msg-siblings[data-node="${target}"] .msg-sibling:not(:disabled)`))?.focus();
 }
 
+/// Copy a code block's code, as written. The button says so for a moment.
+async function copyCode(button) {
+  const code = button.closest('.code-block')?.querySelector('pre code');
+  if (!code) return;
+  try {
+    await invoke('copy_text', { text: code.textContent });
+  } catch (error) {
+    statusDiv.textContent = `Could not copy: ${error}`;
+    return;
+  }
+  const label = button.querySelector('.code-copy-label');
+  button.classList.add('copied');
+  button.setAttribute('aria-label', 'Copied');
+  button.querySelector('svg').outerHTML = icon('check');
+  if (label) label.textContent = 'Copied';
+  setTimeout(() => {
+    button.classList.remove('copied');
+    button.setAttribute('aria-label', 'Copy code');
+    button.querySelector('svg').outerHTML = icon('copy');
+    if (label) label.textContent = 'Copy';
+  }, 1500);
+}
+
 transcript.addEventListener('click', (event) => {
+  const codeCopy = event.target.closest('.code-copy');
+  if (codeCopy) {
+    copyCode(codeCopy);
+    return;
+  }
   const copyClicked = event.target.closest('.msg-copy');
   if (copyClicked) {
     copy(copyClicked);

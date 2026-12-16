@@ -79,6 +79,12 @@ for (const [name, palette] of themes) {
       );
     });
 
+    it('keeps every syntax colour in code blocks at 4.5:1 on the code background', () => {
+      const syntax = Object.keys(palette).filter((name) => name.startsWith('hl-'));
+      assert.equal(syntax.length, 9);
+      assertAll(palette, every(syntax, ['code-bg']), 4.5);
+    });
+
     it('draws form-control borders at 3:1 against what is behind them', () => {
       assertAll(palette, every(['control-border'], BACKGROUNDS), 3);
     });

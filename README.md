@@ -180,6 +180,12 @@ on; the graph beside it shows the whole tree, with that node highlighted.
   the latest branch asked under it.
 - **Sources:** an answer that used web search lists its sources as numbered chips
   under it, matching its `[1]`, `[2]` citations.
+- **Code and maths:** code blocks are highlighted, with the language and a **Copy**
+  button in their header. Maths written as `$…$` or `$$…$$` (or `\(…\)` and
+  `\[…\]`) is typeset.
+- **Links:** a link in an answer opens in your browser (hover it to see where it
+  goes). Images in an answer are shown as links rather than loaded, so the image's
+  host can't tell you read it.
 - **Continue a line of thought:** click the node you want to build on, then ask —
   a new child node appears beneath it. Or click **Branch** under an earlier answer
   in the chat to ask from there.
@@ -212,9 +218,9 @@ Open **Settings → System prompt** to set an instruction applied to every model
 Leave it blank to use the built-in default (which nudges thorough, well-formatted
 answers); paste your own to change how the assistant behaves.
 
-> **Tip:** answers render full Markdown — headings, lists, tables, and code
-> blocks. Everything is saved to your storage folder, so you can quit and pick up
-> exactly where you left off.
+> **Tip:** answers render full Markdown — headings, nested lists, quotes, task
+> lists, tables, highlighted code and maths. Everything is saved to your storage
+> folder, so you can quit and pick up exactly where you left off.
 
 ## Data & privacy
 
