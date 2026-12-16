@@ -1,11 +1,12 @@
 // The Models page: installed models, pulling new ones, and the library
-// catalog. Also fills the composer's model picker, and says in the sidebar
-// whether Ollama answered.
+// catalog. Also hands the model list to the composer's picker, and says in
+// the sidebar whether Ollama answered.
 import { Channel, invoke } from './api.js';
 import { capabilityLabels } from './capabilities.js';
 import { confirmDialog } from './dialogs.js';
-import { modelSelect, statusDiv } from './dom.js';
+import { statusDiv } from './dom.js';
 import { onPage } from './pages.js';
+import { setModelGroups } from './picker.js';
 import { baseUrl } from './settings.js';
 import { state } from './state.js';
 
@@ -53,38 +54,16 @@ export async function fetchModels() {
     showOllama(Boolean(ollama && ollama.reachable));
     installed = new Map(((ollama && ollama.models) || []).map((model) => [model.id, model]));
 
-    const desired = modelSelect.value || state.savedDefaultModel;
-    modelSelect.innerHTML = '';
-    let total = 0;
-    groups.forEach((group) => {
-      if (!group.models || !group.models.length) return;
-      const optgroup = document.createElement('optgroup');
-      optgroup.label = group.label;
-      group.models.forEach((model) => {
-        const option = document.createElement('option');
-        option.value = `${group.provider}:${model.id}`; // e.g. anthropic:claude-…
-        option.textContent = model.id;
-        optgroup.appendChild(option);
-        total += 1;
-      });
-      modelSelect.appendChild(optgroup);
-    });
-    // Restore the saved choice. Assigning a value with no matching <option>
-    // silently blanks the select, so check before trusting it.
-    if (desired) modelSelect.value = desired;
-    const restored = modelSelect.value === desired;
-    if (!restored && total) modelSelect.selectedIndex = 0;
-
+    // The picker keeps the model in use if it's still listed. If not, it
+    // falls back to the last one chosen (or the first there is) for now,
+    // without forgetting either: Refresh switches back once it returns.
+    const note = setModelGroups(groups);
+    const total = groups.reduce((sum, g) => sum + ((g.models && g.models.length) || 0), 0);
     const providers = groups.filter((g) => g.models && g.models.length).length;
     if (!total) {
       statusDiv.textContent = 'No models. Start Ollama or add an API key, then Refresh.';
-    } else if (desired && !restored) {
-      // Don't fail silently: the previous model is gone (uninstalled, or its
-      // provider lost its API key) and we've moved them onto another one.
-      state.modelWarning = `"${desired}" is no longer available — switched to ${modelSelect.value}.`;
-      statusDiv.textContent = state.modelWarning;
-      state.savedDefaultModel = modelSelect.value;
-      invoke('patch_settings', { patch: { default_model: modelSelect.value } }).catch(() => {});
+    } else if (note) {
+      statusDiv.textContent = note;
     } else {
       statusDiv.textContent = `Loaded ${total} models across ${providers} provider(s).`;
     }

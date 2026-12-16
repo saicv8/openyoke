@@ -10,10 +10,11 @@ import {
 } from './conversations.js';
 import { clearPrompt, syncSend } from './composer.js';
 import { confirmDialog, confirmOpen } from './dialogs.js';
-import { modelSelect, newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
+import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCardAnswer } from './graph.js';
 import { renderMarkdown } from './markdown.js';
 import { currentPage } from './pages.js';
+import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
 import { state } from './state.js';
 import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
@@ -106,10 +107,13 @@ async function send({
   pos,
   retryOf = null,
   siblingOf = null,
-  model = modelSelect.value,
+  model = state.model,
   options = { webSearch: state.webSearchOn },
 }) {
   const typed = retryOf == null && siblingOf == null; // a new question from the composer
+  // Asked with the composer's model (a new question, or an edit), as opposed
+  // to a retry: the backend makes this the conversation's model.
+  const fromComposer = retryOf == null && (siblingOf == null || question.trim() !== '');
   const wasEmpty = typed && state.nodeIndex.size === 0;
   const generation = { id: crypto.randomUUID(), stopping: false };
   running = generation;
@@ -162,6 +166,7 @@ async function send({
         nodeId = event.node.id;
         // The question is on its node now, whatever happens to the answer.
         if (typed) clearPrompt(question);
+        if (fromComposer && conversationId === state.currentConversationId) askedWith(model);
         showNode(conversationId, event.node);
         if (conversationId === state.currentConversationId) selectNode(nodeId);
         // Stop was pressed before the backend had registered the generation.
@@ -256,13 +261,15 @@ async function retry(nodeId, model = null) {
     parentId: node.parentId,
     question: node.question,
     // Nodes from before models were recorded fall back to the picker's.
-    model: model || node.model || modelSelect.value,
+    model: model || node.model || state.model,
     options: { webSearch: Boolean(node.options?.webSearch) },
   };
   if (canRetryInPlace(node)) {
     await send({ ...again, pos: { x: node.x, y: node.y }, retryOf: node.id });
   } else {
-    await send({ ...again, pos: placeChild(node.parentId), siblingOf: node.id });
+    // No question: the backend asks the original's, and knows it for a retry
+    // rather than an edit, so the conversation keeps its model.
+    await send({ ...again, question: '', pos: placeChild(node.parentId), siblingOf: node.id });
   }
 }
 
@@ -347,12 +354,12 @@ nodeForm.addEventListener('submit', (event) => {
   if (state.generating) stopGenerating(); // the button reads Stop meanwhile
   else askNext(nodePrompt.value);
 });
-// Esc stops an answer, unless a dialog or another page is open: then Esc
-// closes the dialog or goes back to the chat (pages.js). Listening on window
+// Esc stops an answer, unless a dialog, another page or the model picker is
+// open: then Esc closes that (pages.js, picker.js). Listening on window
 // in the capture phase runs this first, while the dialog is still there to see.
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !state.generating) return;
-  if (confirmOpen() || currentPage() !== 'chat') return;
+  if (confirmOpen() || currentPage() !== 'chat' || pickerOpen()) return;
   event.preventDefault();
   stopGenerating();
 }, true);

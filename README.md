@@ -140,9 +140,18 @@ are stored locally and only sent to that provider.
 
 ### 3. Pick your model
 
-Use the model dropdown under the question box. Models are grouped by provider
-(Ollama, Anthropic, OpenAI, Google). Your selection is remembered, and
-you can use a different model on different branches.
+Click the model name under the question box. It always says where your question
+will go: **Local** (it stays on this computer) or **Cloud · Anthropic**, **Cloud ·
+OpenAI** and so on. The list is grouped by provider, with icons for what each model
+can do (vision, tools, thinking) and its context size; type to search, and use the
+arrow keys and **Enter** to choose. **Manage models…** opens the Models page.
+
+Each conversation remembers its model, and a new conversation starts with the last
+one you chose. A retry with another model is for that one answer: the conversation
+keeps its own. If a conversation's model isn't available (Ollama isn't running, or
+a key was removed), OpenYoke says so and uses another for now, going back to the
+conversation's own once it's there again. The stand-in is a local model whenever
+one is installed, so a question never moves to the cloud without your choosing it.
 
 ### 4. Have a (branching) conversation
 

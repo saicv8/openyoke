@@ -6,6 +6,7 @@ import { confirmDialog } from './dialogs.js';
 import { statusDiv } from './dom.js';
 import { fitViewport, renderGraph } from './graph.js';
 import { showPage } from './pages.js';
+import { useConversationModel } from './picker.js';
 import { state } from './state.js';
 import { renderPanel } from './transcript.js';
 import { truncate } from './util.js';
@@ -158,6 +159,7 @@ export async function openConversation(id, loaded = null) {
   // active node has gone, starts on a new thread.
   state.activeLeaf = state.nodeIndex.has(conversation.activeLeaf) ? conversation.activeLeaf : null;
   loadWebSearch(conversation.webSearch);
+  useConversationModel(conversation.model);
   renderGraph();
   fitViewport();
   renderPanel();

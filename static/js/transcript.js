@@ -1,9 +1,10 @@
 // The chat: the path from the root to the active node, read top to bottom.
 import { invoke } from './api.js';
 import { renderComposer } from './composer.js';
-import { modelSelect, newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
+import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import { cardById } from './graph.js';
 import { renderMarkdown } from './markdown.js';
+import { fillModelOptions } from './picker.js';
 import { state } from './state.js';
 import { PROVIDERS, splitModel } from './util.js';
 
@@ -105,7 +106,7 @@ function retryWithPicker(node) {
   prompt.textContent = 'Retry with…';
   prompt.disabled = true;
   picker.appendChild(prompt);
-  [...modelSelect.children].forEach((child) => picker.appendChild(child.cloneNode(true)));
+  fillModelOptions(picker);
   picker.selectedIndex = 0;
   picker.disabled = state.generating;
   return picker;

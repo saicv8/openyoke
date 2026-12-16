@@ -12,7 +12,13 @@ export const state = {
   storageNotice: '',
 
   // --- Settings and models ---
+  // The last model chosen in the picker, which new conversations start with.
   savedDefaultModel: '',
+  // The model the composer will ask with, as `provider:id`. Empty when no
+  // model is available.
+  model: '',
+  // Every provider's models, as `list_all_models` sent them.
+  modelGroups: [],
   // Set when the saved model is missing at load; surfaced after boot finishes.
   modelWarning: '',
   // The composer's Web toggle, as the open conversation saved it. Off by
