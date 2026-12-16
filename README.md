@@ -205,6 +205,7 @@ OpenYoke is a **pure Tauri** app — a Rust backend and a dependency-free web UI
 │   • tree.rs   branching + context     │
 │   • providers/ one file per model API │
 │   • stream.rs  reading a reply stream │
+│   • generation.rs  ask + save replies │
 │   • storage.rs your data folder       │
 │   • store.rs  conversations on disk   │
 │   • catalog.rs model library          │
@@ -215,6 +216,7 @@ OpenYoke is a **pure Tauri** app — a Rust backend and a dependency-free web UI
 - `src-tauri/src/tree.rs` — pure branching-tree logic and the context-isolation walk.
 - `src-tauri/src/providers/` — one file per model provider (Ollama, Anthropic, OpenAI-compatible, Gemini) behind a shared `Provider` trait; `ollama.rs` also downloads and deletes local models.
 - `src-tauri/src/stream.rs` — reads every provider's streamed reply the same way, and stops it on cancel.
+- `src-tauri/src/generation.rs` — runs a generation: saves the node as soon as it's asked, saves the answer as it streams, and records how it ended (complete, cut off, stopped, interrupted or failed).
 - `src-tauri/src/model.rs` — the typed conversation and node format stored on disk.
 - `src-tauri/src/store.rs` — one file per conversation plus a rebuildable index.
 - `src-tauri/src/storage.rs` — resolves the user-chosen storage folder.

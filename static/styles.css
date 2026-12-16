@@ -684,19 +684,24 @@ button.danger-solid:hover {
   box-shadow: var(--shadow-drag);
 }
 
-/* The placeholder card shown while an answer streams in. Dashed and gently
-   pulsing so it reads as in-progress rather than as a finished node. */
-.gnode.pending {
+/* A node whose answer is still streaming in. Dashed and gently pulsing so it
+   reads as in-progress rather than as a finished node. */
+.gnode.streaming {
   border-style: dashed;
   border-color: var(--accent);
   animation: gnode-pulse 1.6s ease-in-out infinite;
+}
+
+/* A node whose question failed. It stays on the canvas so it can be retried. */
+.gnode.failed {
+  border-color: var(--danger);
 }
 @keyframes gnode-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.72; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gnode.pending { animation: none; }
+  .gnode.streaming { animation: none; }
 }
 
 .gnode-q {
@@ -760,9 +765,14 @@ button.danger-solid:hover {
   color: var(--text-faint);
 }
 
-/* Marks an answer that stopped early. Sits between the text and the model
-   caption so it reads as part of that turn, not as a new one. */
-.msg-truncated {
+/* Marks an answer that didn't finish: cut off, stopped, interrupted or
+   failed. Sits between the text and the model caption so it reads as part of
+   that turn, not as a new one. */
+.msg-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin: 2px 0 8px;
   padding: 6px 10px;
   border-left: 2px solid var(--danger);
@@ -770,6 +780,15 @@ button.danger-solid:hover {
   background: var(--danger-soft);
   font-size: var(--fs-sm);
   color: var(--text-muted);
+}
+.msg-status .msg-retry {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  font-size: var(--fs-sm);
+}
+.msg-status .msg-retry:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 /* Provider tints, consumed by both the badge and the caption via --model-color. */

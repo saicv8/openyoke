@@ -664,7 +664,6 @@ mod tests {
         assert_eq!(conformance::text(&events), "The lighthouse stood tall and");
         let ending = ending.unwrap();
         assert_eq!(ending, Ending::Done(StopReason::ContextWindow));
-        assert_eq!(ending.cutoff().as_deref(), Some("the model ran out of room in its context window"));
     }
 
     #[test]

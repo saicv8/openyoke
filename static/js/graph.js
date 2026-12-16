@@ -30,31 +30,6 @@ export const cardById = new Map(); // id -> HTMLElement
 const edgeByChild = new Map(); // childId -> <path>
 const edgesByParent = new Map(); // parentId -> [<path>]
 
-// A placeholder node shown on the canvas while an answer streams in. Real ids
-// are positive (minted by the backend), so a negative id can never collide.
-//
-// It exists so the in-flight answer is anchored to something VISIBLE. Without
-// it the stream lived only in the side panel, and anything that re-rendered the
-// panel — clicking empty canvas, for one — detached the bubble mid-stream and
-// the answer appeared to vanish.
-export const PENDING_ID = -1;
-
-/// Remove the placeholder from the graph. Safe to call when there isn't one.
-export function clearPendingNode() {
-  const edge = edgeByChild.get(PENDING_ID);
-  if (edge) {
-    const parentId = Number(edge.dataset.parent);
-    const siblings = edgesByParent.get(parentId);
-    if (siblings) edgesByParent.set(parentId, siblings.filter((p) => p !== edge));
-    edge.remove();
-    edgeByChild.delete(PENDING_ID);
-  }
-  cardById.get(PENDING_ID)?.remove();
-  cardById.delete(PENDING_ID);
-  state.nodeIndex.delete(PENDING_ID);
-  state.pendingNode = null;
-}
-
 // Gesture state
 let gesture = null; // 'pan' | 'drag' | null
 let dragNodeId = null;
@@ -96,6 +71,11 @@ export function addNodeCard(node) {
   card.style.left = `${node.x}px`;
   card.style.top = `${node.y}px`;
   if (node.id === state.selectedNodeId) card.classList.add('selected');
+  // A node is saved as soon as it's asked, so a card can be waiting for its
+  // answer, or show that the answer failed.
+  const kind = node.status?.kind;
+  if (kind === 'streaming') card.classList.add('streaming');
+  if (kind === 'failed') card.classList.add('failed');
 
   const branch = document.createElement('button');
   branch.className = 'node-branch';
@@ -109,7 +89,7 @@ export function addNodeCard(node) {
 
   const a = document.createElement('div');
   a.className = 'gnode-a';
-  a.textContent = truncate(node.answer, 140) || '…';
+  a.textContent = cardPreview(node);
 
   card.appendChild(branch);
   card.appendChild(q);
@@ -119,6 +99,37 @@ export function addNodeCard(node) {
   world.appendChild(card);
   cardById.set(node.id, card);
   return card;
+}
+
+/// The start of a node's answer, or what became of it if there's none.
+function cardPreview(node) {
+  const answer = truncate(node.answer, 140);
+  if (answer) return answer;
+  switch (node.status?.kind) {
+    case 'failed':
+      return truncate(`Failed — ${node.status.error}`, 140);
+    case 'stopped':
+      return 'Stopped';
+    case 'interrupted':
+      return 'Interrupted';
+    default:
+      return '…';
+  }
+}
+
+/// Redraw a node's card after the node changed (its answer finished, or it was
+/// asked again). The card stays where it is; its edges are redrawn, because
+/// its height may have changed.
+export function refreshNodeCard(node) {
+  cardById.get(node.id)?.remove();
+  addNodeCard(node);
+  redrawEdgesFor(node.id);
+}
+
+/// Show the answer so far on a node's card while it streams.
+export function setCardAnswer(id, text) {
+  const preview = cardById.get(id)?.querySelector('.gnode-a');
+  if (preview) preview.textContent = truncate(text, 140) || '…';
 }
 
 /// A small "● model-id" chip identifying which model produced a node, tinted by
@@ -303,10 +314,7 @@ function onWindowMouseUp() {
   if (g === 'drag') {
     cardById.get(id)?.classList.remove('dragging');
     const node = state.nodeIndex.get(id);
-    if (wasMoved && node && id === PENDING_ID) {
-      // The placeholder has no backend row yet; its position is persisted once
-      // the real node arrives (see askNext).
-    } else if (wasMoved && node) {
+    if (wasMoved && node) {
       const convId = state.currentConversationId;
       invoke('update_node_position', {
         conversationId: convId,

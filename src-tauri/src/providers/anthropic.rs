@@ -361,7 +361,6 @@ fn tool_call(tool: PendingTool) -> StreamEvent {
 mod tests {
     use super::*;
     use crate::providers::conformance::{self, fixture};
-    use crate::stream::OUTPUT_LIMIT;
 
     fn replay(name: &str) -> (Vec<StreamEvent>, Result<Ending, String>) {
         conformance::replay(&fixture("anthropic", name), Framing::Sse, decoder)
@@ -395,7 +394,6 @@ mod tests {
         let (_, ending) = replay("max-tokens.sse");
         let ending = ending.unwrap();
         assert_eq!(ending, Ending::Done(StopReason::MaxTokens));
-        assert_eq!(ending.cutoff().as_deref(), Some(OUTPUT_LIMIT));
     }
 
     /// A mid-stream error used to be indistinguishable from a finished reply.

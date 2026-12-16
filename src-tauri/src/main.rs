@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod generation;
 mod migrate;
 mod model;
 mod providers;
@@ -29,9 +30,10 @@ use tokio_util::sync::CancellationToken;
 /// across an `.await`.
 type WriteLock = Mutex<()>;
 
-use model::{Citation, Conversation, ConversationMeta, ConversationPatch, Node, NodeOptions, NodeStatus, Part};
+use generation::{Generation, GenerationRegistry, Job, Runner, UiEvent};
+use model::{Conversation, ConversationMeta, ConversationPatch, Node};
 use providers::ollama::{self, PullProgress};
-use providers::{ChatRequest, Message};
+use providers::{ChatRequest, Message, Provider};
 use storage::{write_atomic, StorageStatus};
 use store::{Listing, Store};
 use stream::StreamEvent;
@@ -200,9 +202,29 @@ fn list_conversations(app: AppHandle, write_lock: State<'_, WriteLock>) -> Resul
     open_store(&app)?.list()
 }
 
+/// A conversation and its nodes. Nodes a quit left half-written are marked
+/// interrupted on the way.
 #[tauri::command]
-fn get_conversation(app: AppHandle, conversation_id: u64) -> Result<Conversation, String> {
-    open_store(&app)?.get(conversation_id)
+fn get_conversation(
+    app: AppHandle,
+    write_lock: State<'_, WriteLock>,
+    registry: State<'_, GenerationRegistry>,
+    conversation_id: u64,
+) -> Result<Conversation, String> {
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
+    if generation::recover(&mut conversation, |id| {
+        registry.is_running(conversation_id, id)
+    }) {
+        // They show as interrupted either way; saving only spares the next read.
+        if let Err(e) = store.save(&mut conversation) {
+            eprintln!(
+                "storage: couldn't mark interrupted nodes in conversation {conversation_id} ({e})"
+            );
+        }
+    }
+    Ok(conversation)
 }
 
 #[tauri::command]
@@ -236,70 +258,29 @@ fn update_conversation(
     Ok(conversation.meta)
 }
 
-/// One streamed piece of an assistant reply, delivered to the frontend over a
-/// Tauri channel so the UI can render tokens as they arrive.
-///
-/// `error` rides on the final chunk and is set only when the reply ended early
-/// — the frontend uses it to say so rather than presenting a half-written
-/// answer as finished.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ChatChunk {
-    content: String,
-    done: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-impl ChatChunk {
-    fn text(content: String) -> Self {
-        ChatChunk { content, done: false, error: None }
-    }
-}
-
-/// A finished generation. `cutoff` is `None` when the provider signalled a
-/// clean end; otherwise it says why the text stops where it does.
-struct Completion {
-    text: String,
-    cutoff: Option<String>,
-}
-
-/// Stream a reply from the provider that `model` names (`provider:id`; a bare
-/// id is an Ollama model), sending its text to `channel` as it arrives.
-/// Returns the whole text, and why it stops short if it does.
-async fn generate(
+/// Ask `model` for a whole reply, for the app's own use: nothing of it is shown
+/// or saved. Returns what arrived before `cancel` stopped it, if it did.
+async fn complete(
     settings: &Settings,
     model: &str,
     system: &str,
     messages: Vec<Message>,
-    channel: &Channel<ChatChunk>,
-) -> Result<Completion, String> {
+    cancel: &CancellationToken,
+) -> Result<String, String> {
     let (provider, model) = providers::provider_for(model, settings)?;
-    let request = ChatRequest { model, system: system.to_string(), messages };
-    let cancel = CancellationToken::new();
+    let request = ChatRequest {
+        model,
+        system: system.to_string(),
+        messages,
+    };
     let mut text = String::new();
-    // If the window can't take the text any more, stop generating it.
-    let mut lost: Option<String> = None;
     let mut sink = |event: StreamEvent| {
         if let StreamEvent::TextDelta(delta) = event {
             text.push_str(&delta);
-            if lost.is_none() {
-                if let Err(e) = channel.send(ChatChunk::text(delta)) {
-                    lost = Some(e.to_string());
-                    cancel.cancel();
-                }
-            }
         }
     };
-    let ending = provider.stream(&request, &mut sink, &cancel).await;
-    if let Some(error) = lost {
-        return Err(error);
-    }
-    let cutoff = ending?.cutoff();
-    channel
-        .send(ChatChunk { content: String::new(), done: true, error: cutoff.clone() })
-        .map_err(|e| e.to_string())?;
-    Ok(Completion { text, cutoff })
+    provider.stream(&request, &mut sink, cancel).await?;
+    Ok(text)
 }
 
 const QUERY_SYSTEM: &str = "You turn a user's message into a web search query. \
@@ -311,14 +292,15 @@ a specific site, repo, or product, make that the focus of the query.";
 /// Distill the question into a search query using the same model that will
 /// answer. Best-effort by design: any failure, or a model that ignores the
 /// instruction and rambles, falls back to the raw question.
-async fn build_search_query(settings: &Settings, model: &str, question: &str) -> String {
-    // A sink channel: this generation is internal, so its tokens must not
-    // stream into the user's answer pane.
-    let sink: Channel<ChatChunk> = Channel::new(|_| Ok(()));
+async fn build_search_query(
+    settings: &Settings,
+    model: &str,
+    question: &str,
+    cancel: &CancellationToken,
+) -> String {
     let messages = vec![Message::user(question)];
-
-    let raw = match generate(settings, model, QUERY_SYSTEM, messages, &sink).await {
-        Ok(completion) => completion.text,
+    let raw = match complete(settings, model, QUERY_SYSTEM, messages, cancel).await {
+        Ok(text) => text,
         Err(e) => {
             eprintln!("search: query generation failed ({e}), searching the raw question");
             return question.to_string();
@@ -369,169 +351,98 @@ fn sanitize_query(raw: &str) -> Option<String> {
     Some(words.join(" "))
 }
 
-/// Create a child node under `parent_id` (None = virtual root, i.e. a new
-/// thread). The generation context is assembled IN THE BACKEND from the
-/// root->parent ancestor path, so a branch can never see its siblings. Returns
-/// the persisted node (with the model's answer).
+/// Ask a question: a new node under `request.parentId` (none starts a new
+/// thread), or an unfinished one asked again (`request.retryOf`). The node is
+/// saved before anything is sent to the model and the answer is saved as it
+/// streams, while `channel` hears how it goes (see `generation::UiEvent`).
+///
+/// Returns the saved node however the reply ended, failures included. An
+/// error means the request was refused and nothing was saved.
 #[tauri::command]
-async fn create_node(
+async fn send_message(
     app: AppHandle,
     write_lock: State<'_, WriteLock>,
-    channel: Channel<ChatChunk>,
+    registry: State<'_, GenerationRegistry>,
+    channel: Channel<UiEvent>,
     base_url: String,
-    conversation_id: u64,
-    parent_id: Option<u64>,
-    question: String,
-    model: String,
-    web_search: bool,
-    x: f64,
-    y: f64,
+    request: Job,
 ) -> Result<Node, String> {
-    if model.trim().is_empty() {
-        return Err("No model selected. Pick or download a model first.".to_string());
-    }
+    let settings = Settings {
+        base_url,
+        ..read_settings(&app)?
+    };
+    let root = storage::data_dir(&app)?;
+    // If the window has gone away, the answer is still written and saved.
+    let ui = |event: UiEvent| channel.send(event).map_err(|e| e.to_string());
+    let runner = Runner {
+        root: &root,
+        write_lock: write_lock.inner(),
+        registry: registry.inner(),
+        ui: &ui,
+        flush_every: generation::FLUSH_EVERY,
+    };
+    let mut generation = runner.start(&request, now_ms())?;
+    let outcome = match prepare(&settings, &request, &mut generation).await {
+        Ok((provider, chat)) => generation.stream(provider.as_ref(), &chat).await,
+        Err(error) => Err(error),
+    };
+    generation.finish(outcome)
+}
 
-    // Snapshot the tree to assemble the isolated context (best-effort; the
-    // authoritative checks happen under the lock after the await).
-    let snapshot = open_store(&app)?.get(conversation_id)?;
-    let nodes = &snapshot.nodes;
-
-    if let Some(parent) = parent_id {
-        if tree::find_node(nodes, parent).is_none() {
-            return Err(format!("Parent node {parent} not found"));
-        }
-    }
-
-    let path = tree::ancestor_path(nodes, parent_id);
-
-    let settings = Settings { base_url, ..read_settings(&app)? };
+/// What happens between saving the node and streaming its answer: find the
+/// provider, search the web if asked to, and build the request.
+///
+/// The model is shown the node's ancestors and nothing else, so a branch can
+/// never see its siblings: the context comes from the saved tree, here, not
+/// from the window.
+async fn prepare(
+    settings: &Settings,
+    job: &Job,
+    generation: &mut Generation<'_>,
+) -> Result<(Box<dyn Provider>, ChatRequest), String> {
+    let (provider, model) = providers::provider_for(&job.model, settings)?;
     let system = if settings.system_prompt.trim().is_empty() {
         DEFAULT_SYSTEM
     } else {
         settings.system_prompt.as_str()
     };
+    let question = generation.question().to_string();
 
     // Optional web search: OpenYoke searches, RETRIEVES the result pages, and
-    // injects their text into the prompt we SEND, while the node still stores
-    // the user's ORIGINAL question. This is provider-agnostic, so it works for
-    // local and cloud models alike. Any failure along the way degrades
-    // gracefully to a normal (unaugmented) prompt. The sources the model was
-    // shown are kept with the node, numbered as the prompt numbered them.
-    let (effective_question, citations) = if web_search {
-        // Ask the model to turn the question into a search query first. Feeding
-        // the raw question to a search engine buries the few terms that matter
+    // puts their text into the prompt it SENDS, while the node keeps the
+    // user's ORIGINAL question. This works the same for local and cloud
+    // models. Any failure along the way falls back to the plain question. The
+    // sources the model was shown are kept with the node, numbered as the
+    // prompt numbered them.
+    let prompt = if job.options.web_search {
+        // Ask the model to turn the question into a search query first. Fed
+        // the raw question, a search engine buries the few terms that matter
         // under a paragraph of prose and returns generic results.
-        let query = build_search_query(&settings, &model, &question).await;
+        let query =
+            build_search_query(settings, &job.model, &question, generation.cancel_token()).await;
         let results = search::search_and_retrieve(&query, &question).await;
         if results.is_empty() {
-            (question.clone(), Vec::new())
+            question
         } else {
-            let prompt = format!(
+            generation.set_citations(search::citations(&results));
+            format!(
                 "{}Answer the following using the results above where relevant:\n\n{}",
                 search::format_context(&results),
                 question
-            );
-            (prompt, search::citations(&results))
+            )
         }
     } else {
-        (question.clone(), Vec::new())
+        question
     };
-    let messages = tree::build_chat_messages(&path, &effective_question);
-
-    // The one and only generation call. Tokens stream to the frontend over
-    // `channel` as they arrive; the full text is returned when done. Transport
-    // errors abort before any node is created; an empty reply still persists
-    // (the interaction happened). NO lock is held across this await.
-    //
-    // The model is `provider:id`; a bare id is an Ollama model.
-    let answer = generate(&settings, &model, system, messages, &channel).await?;
-
-    // A reply can end before the model was finished — an output cap, a filter,
-    // a dropped connection. Keep whatever text arrived (it's the interaction
-    // the user paid for) but record WHY it stops there, so the node isn't
-    // presented as a complete answer. With nothing to keep, it's just an error.
-    if let Some(reason) = &answer.cutoff {
-        if answer.text.trim().is_empty() {
-            return Err(format!("The reply was cut off before any text arrived — {reason}."));
-        }
-    }
-
-    // Critical section: serialize mint + write against other mutations. Holds
-    // the lock across no `.await`, so the future stays Send.
-    let _guard = lock(&write_lock)?;
-    let store = open_store(&app)?;
-    let mut conversation = store.get(conversation_id)?;
-
-    // Re-validate the parent after the await: a concurrent delete could have
-    // removed it, and we must not persist a node with a dangling parentId.
-    if let Some(parent) = parent_id {
-        if tree::find_node(&conversation.nodes, parent).is_none() {
-            return Err(format!("Parent node {parent} was removed before the reply arrived"));
-        }
-    }
-
-    let node = build_node(
-        tree::next_node_id(&conversation.nodes),
-        parent_id,
-        question,
-        model,
-        answer,
-        NodeOptions { web_search },
-        citations,
-        (x, y),
-        now_ms(),
-    );
-    add_node(&mut conversation, node.clone());
-    store.save(&mut conversation)?;
-    Ok(node)
-}
-
-/// The node for a finished reply, with the web sources it was given. A reply
-/// that ended before the model was done keeps its text but is marked
-/// truncated, with the reason, so it isn't shown as a complete answer.
-#[allow(clippy::too_many_arguments)]
-fn build_node(
-    id: u64,
-    parent_id: Option<u64>,
-    question: String,
-    model: String,
-    reply: Completion,
-    options: NodeOptions,
-    citations: Vec<Citation>,
-    (x, y): (f64, f64),
-    now: u64,
-) -> Node {
-    let status = match reply.cutoff {
-        Some(reason) => NodeStatus::Truncated { reason },
-        None => NodeStatus::Complete,
-    };
-    let mut node = Node {
-        id,
-        parent_id,
-        created_at: now,
-        model,
-        question,
-        parts: vec![Part::Text { text: reply.text }],
-        status,
-        citations,
-        options,
-        x,
-        y,
-        ..Default::default()
-    };
-    node.normalize();
-    node
-}
-
-/// Add a new node to a conversation: it becomes the end of the active path,
-/// its model becomes the conversation's, and the conversation counts as
-/// updated.
-fn add_node(conversation: &mut Conversation, node: Node) {
-    let meta = &mut conversation.meta;
-    meta.active_leaf = Some(node.id);
-    meta.model = Some(node.model.clone());
-    meta.updated_at = node.created_at;
-    conversation.nodes.push(node);
+    let messages = tree::build_chat_messages(&generation.path(), &prompt);
+    Ok((
+        provider,
+        ChatRequest {
+            model,
+            system: system.to_string(),
+            messages,
+        },
+    ))
 }
 
 /// Delete a node and its subtree from a conversation. The active path, if it
@@ -648,6 +559,7 @@ async fn fetch_catalog(app: AppHandle) -> Result<Value, String> {
 fn main() {
     tauri::Builder::default()
         .manage(WriteLock::new(()))
+        .manage(GenerationRegistry::default())
         .invoke_handler(tauri::generate_handler![
             get_storage_status,
             set_storage_dir,
@@ -657,7 +569,7 @@ fn main() {
             get_conversation,
             create_conversation,
             update_conversation,
-            create_node,
+            send_message,
             update_node_position,
             delete_node,
             delete_conversation,
@@ -808,59 +720,14 @@ mod tests {
         assert!(serde_json::from_value::<SettingsPatch>(json!({ "baseUrl": "camelCase typo" })).is_err());
     }
 
-    fn reply(text: &str, cutoff: Option<&str>) -> Completion {
-        Completion { text: text.into(), cutoff: cutoff.map(String::from) }
-    }
-
-    fn node_with(id: u64, parent: Option<u64>, text: &str, cutoff: Option<&str>) -> Node {
-        build_node(id, parent, "q".into(), "ollama:m".into(), reply(text, cutoff), NodeOptions::default(), Vec::new(), (1.0, 2.0), 50)
-    }
-
-    #[test]
-    fn a_finished_reply_becomes_a_complete_node() {
-        let node = build_node(
-            3,
-            Some(2),
-            "why?".into(),
-            "anthropic:claude".into(),
-            reply("because", None),
-            NodeOptions { web_search: true },
-            vec![Citation { n: 1, title: "Why".into(), url: "https://why.example/".into() }],
-            (10.0, 20.0),
-            1_000,
-        );
-        assert_eq!(node.id, 3);
-        assert_eq!(node.parent_id, Some(2));
-        assert_eq!(node.question, "why?");
-        assert_eq!(node.model, "anthropic:claude");
-        assert_eq!(node.parts, vec![Part::Text { text: "because".into() }]);
-        assert_eq!(node.answer, "because");
-        assert_eq!(node.status, NodeStatus::Complete);
-        assert!(node.options.web_search);
-        assert_eq!(node.citations, vec![Citation { n: 1, title: "Why".into(), url: "https://why.example/".into() }]);
-        assert_eq!((node.x, node.y, node.created_at), (10.0, 20.0, 1_000));
-    }
-
-    #[test]
-    fn a_node_without_web_search_has_no_citations() {
-        assert!(node_with(1, None, "a", None).citations.is_empty());
-    }
-
-    #[test]
-    fn a_cut_off_reply_keeps_its_text_and_says_why() {
-        let node = node_with(1, None, "half an ans", Some("output cap"));
-        assert_eq!(node.answer, "half an ans");
-        assert_eq!(node.status, NodeStatus::Truncated { reason: "output cap".into() });
-    }
-
-    #[test]
-    fn adding_a_node_moves_the_active_path_and_the_conversation_forward() {
-        let mut conversation = Conversation::new(ConversationMeta { id: 1, updated_at: 10, ..Default::default() });
-        add_node(&mut conversation, node_with(1, None, "a", None));
-        assert_eq!(conversation.nodes.len(), 1);
-        assert_eq!(conversation.meta.active_leaf, Some(1));
-        assert_eq!(conversation.meta.model.as_deref(), Some("ollama:m"));
-        assert_eq!(conversation.meta.updated_at, 50);
+    fn node_with(id: u64, parent: Option<u64>) -> Node {
+        Node {
+            id,
+            parent_id: parent,
+            question: "q".into(),
+            answer: "a".into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -868,7 +735,7 @@ mod tests {
         // 1 <- 2 <- 3, and 4 under 1; the active path ends at 3.
         let mut conversation = Conversation::new(ConversationMeta { id: 1, ..Default::default() });
         for (id, parent) in [(1, None), (2, Some(1)), (3, Some(2)), (4, Some(1))] {
-            add_node(&mut conversation, node_with(id, parent, "a", None));
+            generation::add_node(&mut conversation, node_with(id, parent));
         }
         conversation.meta.active_leaf = Some(3);
 
@@ -883,7 +750,7 @@ mod tests {
     fn deleting_another_branch_keeps_the_active_path() {
         let mut conversation = Conversation::new(ConversationMeta { id: 1, ..Default::default() });
         for (id, parent) in [(1, None), (2, Some(1)), (3, Some(1))] {
-            add_node(&mut conversation, node_with(id, parent, "a", None));
+            generation::add_node(&mut conversation, node_with(id, parent));
         }
         conversation.meta.active_leaf = Some(3);
         remove_subtree(&mut conversation, 2, 99).unwrap();

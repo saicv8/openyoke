@@ -14,6 +14,8 @@ pub mod openai;
 
 #[cfg(test)]
 mod conformance;
+#[cfg(test)]
+pub mod mock;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
