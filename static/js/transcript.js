@@ -1,11 +1,12 @@
 // The chat: the path from the root to the active node, read top to bottom.
 import { invoke } from './api.js';
 import { renderComposer } from './composer.js';
-import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
+import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { cardById } from './graph.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, SAFE_LINK_SCHEME } from './markdown.js';
 import { fillModelOptions } from './picker.js';
 import { state } from './state.js';
+import { descendLatest, siblingsOf } from './tree.js';
 import { PROVIDERS, splitModel } from './util.js';
 
 // --- The active node and its path ------------------------------------------
@@ -76,29 +77,76 @@ function statusNote(node) {
   return note;
 }
 
+// --- Message actions ---------------------------------------------------------
+
+const ICONS = {
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />',
+  check: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5" />',
+  retry: '<path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" />',
+  chevron: '<path d="M4.5 6.5 8 10l3.5-3.5" />',
+  branch: '<circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5" r="1.5" /><path d="M4.5 5v6M11.5 6.5c0 2.6-2.2 3.4-6 4.4" />',
+  edit: '<path d="M10.8 2.7 13.3 5.2 6 12.5H3.5V10z" />',
+  prev: '<path d="M10 3.5 5.5 8l4.5 4.5" />',
+  next: '<path d="M6 3.5 10.5 8 6 12.5" />',
+};
+
+function icon(name) {
+  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+}
+
+/// A small icon button for a message. Its label is its tooltip and its name.
+function iconButton(className, iconName, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `msg-icon ${className}`;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = icon(iconName);
+  return button;
+}
+
+/// Copy a question or an answer, as typed and as written (the answer's
+/// markdown, not the rendered page).
+function copyButton(node, what) {
+  const button = iconButton('msg-copy', 'copy', what === 'question' ? 'Copy the question' : 'Copy the answer');
+  button.dataset.copy = String(node.id);
+  button.dataset.what = what;
+  return button;
+}
+
 /// Retry: ask the question again with the same model and options. nodes.js
-/// handles the click, in place or as a sibling (see canRetryInPlace).
-function retryButton(node) {
-  const retry = document.createElement('button');
-  retry.type = 'button';
-  retry.className = 'msg-retry';
-  retry.dataset.retry = String(node.id);
-  retry.textContent = 'Retry';
-  retry.title = canRetryInPlace(node)
+/// handles the click, in place or as a sibling (see canRetryInPlace). In the
+/// status note it's a word, so a failed answer says plainly what to do; in
+/// the actions under an answer it's an icon.
+function retryButton(node, compact = false) {
+  const words = canRetryInPlace(node)
     ? 'Ask this question again in its place, with the same model'
     : 'Ask this question again beside this answer, with the same model. This answer stays.';
+  const retry = compact ? iconButton('msg-retry', 'retry', words) : document.createElement('button');
+  if (!compact) {
+    retry.type = 'button';
+    retry.className = 'msg-retry';
+    retry.textContent = 'Retry';
+    retry.title = words;
+  }
+  retry.dataset.retry = String(node.id);
   retry.disabled = state.generating;
   return retry;
 }
 
 /// "Retry with…": the models the picker offers, grouped the same way. Picking
-/// one asks the question again with that model.
-function retryWithPicker(node) {
+/// one asks the question again with that model. It's a native menu, laid
+/// invisibly over a ▾ (or over "Retry with ▾" when plain Retry is elsewhere),
+/// so it keeps the system's menu and keyboard handling.
+function retryWith(node, alone) {
+  const more = document.createElement('span');
+  more.className = `msg-retry-more${alone ? ' alone' : ''}`;
+  more.innerHTML = `${alone ? '<span>Retry with</span>' : ''}${icon('chevron')}`;
   const picker = document.createElement('select');
   picker.className = 'msg-retry-with';
   picker.dataset.retry = String(node.id);
   picker.setAttribute('aria-label', 'Retry with another model');
-  picker.title = canRetryInPlace(node)
+  more.title = canRetryInPlace(node)
     ? 'Ask this question again in its place, with another model'
     : 'Ask this question again beside this answer, with another model. This answer stays.';
   const prompt = document.createElement('option');
@@ -109,22 +157,98 @@ function retryWithPicker(node) {
   fillModelOptions(picker);
   picker.selectedIndex = 0;
   picker.disabled = state.generating;
-  return picker;
+  more.appendChild(picker);
+  return more;
 }
 
-/// A question in the transcript, with an Edit button beside it. nodes.js
-/// handles the click.
+/// ‹ n/m › for a turn that was asked more than once (retried, or edited), or
+/// a thread root among several. Each version is the same place in the
+/// conversation answered another way; switching shows that version's
+/// latest branch. Null when the turn has no siblings.
+function siblingSwitcher(node) {
+  const siblings = siblingsOf(state.nodeIndex, node.id);
+  if (siblings.length < 2) return null;
+  const at = siblings.findIndex((sibling) => sibling.id === node.id);
+  const switcher = document.createElement('span');
+  switcher.className = 'msg-siblings';
+  switcher.dataset.node = String(node.id);
+  switcher.setAttribute('role', 'group');
+  switcher.setAttribute('aria-label', `Version ${at + 1} of ${siblings.length} of this turn`);
+  const step = (direction, target, label) => {
+    const button = iconButton(`msg-sibling ${direction}`, direction, label);
+    if (target) button.dataset.go = String(target.id);
+    else button.disabled = true;
+    return button;
+  };
+  const count = document.createElement('span');
+  count.className = 'msg-siblings-count';
+  count.textContent = `${at + 1}/${siblings.length}`;
+  count.setAttribute('aria-hidden', 'true');
+  switcher.append(
+    step('prev', siblings[at - 1], 'Previous version'),
+    count,
+    step('next', siblings[at + 1], 'Next version')
+  );
+  return switcher;
+}
+
+/// The web sources an answer used, numbered the way it cites them. Each is
+/// a link when its address is one a link may go to.
+function sourceChips(node) {
+  if (!node.citations?.length) return null;
+  const row = document.createElement('div');
+  row.className = 'msg-sources';
+  row.setAttribute('aria-label', 'Sources');
+  [...node.citations]
+    .sort((a, b) => a.n - b.n)
+    .forEach((citation) => {
+      const linkable = SAFE_LINK_SCHEME.test(citation.url);
+      const chip = document.createElement(linkable ? 'a' : 'span');
+      chip.className = 'source-chip';
+      if (linkable) {
+        chip.href = citation.url;
+        chip.target = '_blank';
+        chip.rel = 'noopener noreferrer';
+      }
+      chip.title = [citation.title, citation.url].filter(Boolean).join('\n');
+      const number = document.createElement('span');
+      number.className = 'source-n';
+      number.textContent = String(citation.n);
+      const name = document.createElement('span');
+      name.className = 'source-name';
+      name.textContent = siteName(citation.url) || citation.title || citation.url;
+      chip.append(number, name);
+      row.appendChild(chip);
+    });
+  return row;
+}
+
+/// "example.com" from a source's address, or '' if it isn't one.
+function siteName(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/// A question in the transcript, with Copy and Edit beside it (shown on the
+/// turn you're on, and on others while the pointer or keyboard is there).
+/// nodes.js handles Edit; this file handles Copy.
 function questionTurn(node) {
   const turn = document.createElement('div');
   turn.className = 'turn-question';
-  const edit = document.createElement('button');
-  edit.type = 'button';
-  edit.className = 'msg-edit-open';
+  const actions = document.createElement('span');
+  actions.className = 'msg-question-actions';
+  const edit = iconButton(
+    'msg-edit-open',
+    'edit',
+    'Edit this question and ask it as a new branch. The original stays. (↑ in an empty box edits the last one.)'
+  );
   edit.dataset.edit = String(node.id);
-  edit.textContent = 'Edit';
-  edit.title = 'Edit this question and ask it as a new branch. The original stays. (↑ in an empty box edits the last one.)';
   edit.disabled = state.generating;
-  turn.appendChild(edit);
+  actions.append(copyButton(node, 'question'), edit);
+  turn.appendChild(actions);
   turn.appendChild(bubble(node.question, 'user'));
   return turn;
 }
@@ -160,26 +284,42 @@ function questionEditor(node) {
   return form;
 }
 
-/// The line under an answer: a muted "● Provider · model-id" for the model
-/// that wrote it (left out for nodes from before models were recorded), and,
-/// once it has finished, the ways to ask it again. Plain Retry sits in the
-/// status note instead when the answer would be replaced in place.
+/// The line under an answer: ‹ n/m › if the turn has other versions, a
+/// muted "● Provider · model-id" for the model that wrote it (left out for
+/// nodes from before models were recorded), and, once it has finished, its
+/// actions: Copy, Retry ▾, and Branch on any turn but the last. Plain Retry
+/// sits in the status note instead when the answer would be replaced in place.
 function answerFooter(node) {
   const { provider, id } = splitModel(node.model);
   const footer = document.createElement('div');
   footer.className = `msg-model provider-${provider}`;
   if (node.id === state.activeLeaf) footer.classList.add('current');
+  const switcher = siblingSwitcher(node);
+  if (switcher) footer.appendChild(switcher);
   if (id) {
+    const caption = document.createElement('span');
+    caption.className = 'msg-caption';
     const dot = document.createElement('span');
     dot.className = 'model-dot';
-    footer.appendChild(dot);
-    footer.appendChild(document.createTextNode(`${PROVIDERS[provider] || provider} · ${id}`));
+    caption.appendChild(dot);
+    caption.appendChild(document.createTextNode(`${PROVIDERS[provider] || provider} · ${id}`));
+    footer.appendChild(caption);
   }
   if (node.status?.kind !== 'streaming') {
     const actions = document.createElement('span');
     actions.className = 'msg-actions';
-    if (!canRetryInPlace(node)) actions.appendChild(retryButton(node));
-    actions.appendChild(retryWithPicker(node));
+    if (node.answer) actions.appendChild(copyButton(node, 'answer'));
+    const split = document.createElement('span');
+    split.className = 'msg-retry-split';
+    const inPlace = canRetryInPlace(node);
+    if (!inPlace) split.appendChild(retryButton(node, true));
+    split.appendChild(retryWith(node, inPlace));
+    actions.appendChild(split);
+    if (node.id !== state.activeLeaf) {
+      const branch = iconButton('msg-branch', 'branch', 'Ask a new question from here, as a new branch. What came after stays.');
+      branch.dataset.branch = String(node.id);
+      actions.appendChild(branch);
+    }
     footer.appendChild(actions);
   }
   return footer;
@@ -250,6 +390,8 @@ export function renderPanel(scroll = 'question') {
     }
     const note = statusNote(n);
     if (note) transcript.appendChild(note);
+    const sources = sourceChips(n);
+    if (sources) transcript.appendChild(sources);
     // Caption each answer with the model that produced it — a thread can mix
     // models turn to turn, so this isn't derivable from the active picker.
     transcript.appendChild(answerFooter(n));
@@ -292,3 +434,59 @@ export function startNewThread(pos = null) {
 }
 
 newThreadButton.addEventListener('click', () => startNewThread());
+
+// --- Copy, Branch, and switching versions ----------------------------------------
+
+/// Show a Copy button as done for a moment.
+function showCopied(button) {
+  const label = button.getAttribute('aria-label');
+  button.classList.add('copied');
+  button.innerHTML = icon('check');
+  button.title = 'Copied';
+  button.setAttribute('aria-label', 'Copied');
+  setTimeout(() => {
+    button.classList.remove('copied');
+    button.innerHTML = icon('copy');
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }, 1500);
+}
+
+async function copy(button) {
+  const node = state.nodeIndex.get(Number(button.dataset.copy));
+  if (!node) return;
+  const text = button.dataset.what === 'question' ? node.question : node.answer;
+  try {
+    await invoke('copy_text', { text });
+    showCopied(button);
+  } catch (error) {
+    statusDiv.textContent = `Could not copy: ${error}`;
+  }
+}
+
+/// Show another version of a turn, down to its latest branch. The turns above
+/// are the same, so the place on screen is kept; the focus goes back to the
+/// switcher, for anyone stepping through with the keyboard.
+function switchTo(button) {
+  const direction = button.classList.contains('prev') ? 'prev' : 'next';
+  const target = Number(button.dataset.go);
+  selectNode(descendLatest(state.nodeIndex, target), 'keep');
+  const again = transcript.querySelector(`.msg-siblings[data-node="${target}"] .msg-sibling.${direction}`);
+  (again && !again.disabled ? again : transcript.querySelector(`.msg-siblings[data-node="${target}"] .msg-sibling:not(:disabled)`))?.focus();
+}
+
+transcript.addEventListener('click', (event) => {
+  const copyClicked = event.target.closest('.msg-copy');
+  if (copyClicked) {
+    copy(copyClicked);
+    return;
+  }
+  const branch = event.target.closest('.msg-branch');
+  if (branch) {
+    selectNode(Number(branch.dataset.branch));
+    nodePrompt.focus();
+    return;
+  }
+  const step = event.target.closest('.msg-sibling');
+  if (step && !step.disabled) switchTo(step);
+});

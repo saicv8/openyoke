@@ -20,7 +20,7 @@ function escapeHtml(s) {
 /// Schemes a rendered link may use. Anything else — `javascript:`, `data:`, or
 /// a relative path that would navigate the app's own window — stays as the
 /// literal markdown text rather than becoming a link.
-const SAFE_LINK_SCHEME = /^(?:https?|mailto):/i;
+export const SAFE_LINK_SCHEME = /^(?:https?|mailto):/i;
 
 function renderInline(text) {
   return text

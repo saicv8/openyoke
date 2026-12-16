@@ -25,3 +25,6 @@ tokio-util = "0.7"
 # The system's own folder picker, for choosing the storage folder. Called from
 # Rust only: the window is granted no dialog permissions.
 tauri-plugin-dialog = "2"
+# Copy, for message text. Write-only and called from Rust: the window is
+# granted no clipboard permissions, so a page can't read what you copied.
+tauri-plugin-clipboard-manager = "2"

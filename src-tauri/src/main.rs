@@ -173,6 +173,15 @@ fn set_storage_dir(app: AppHandle, path: String) -> Result<String, String> {
     storage::set_dir(&app, &path)
 }
 
+/// Put `text` on the system clipboard. Called from here so the window needs
+/// no clipboard permission: it can copy, and can't read what's there.
+#[tauri::command]
+fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
 /// Ask for a folder with the system's own picker, starting in the storage
 /// folder if there is one. `None` if the user cancels. The picker is opened
 /// from here rather than from the window, so the window needs no permission
@@ -601,12 +610,14 @@ async fn fetch_catalog(app: AppHandle) -> Result<Value, String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(WriteLock::new(()))
         .manage(GenerationRegistry::default())
         .invoke_handler(tauri::generate_handler![
             get_storage_status,
             set_storage_dir,
             pick_folder,
+            copy_text,
             load_settings,
             patch_settings,
             list_conversations,

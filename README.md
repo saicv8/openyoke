@@ -165,16 +165,24 @@ on; the graph beside it shows the whole tree, with that node highlighted.
 - **Stop:** while an answer streams, the send button becomes **Stop** (or press
   **Esc**). What it has written so far is kept. You can type your next question
   meanwhile; **Enter** sends it once the answer is done.
-- **Retry:** under each answer, **Retry** asks the same question again with the
-  same model, and **Retry with…** picks another one. The new answer is a sibling
+- **Copy:** hover a question or an answer and click its copy icon. An answer is
+  copied as the model wrote it (markdown), not as the page shows it.
+- **Retry:** under each answer, **Retry** (↻) asks the same question again with the
+  same model, and the **▾** beside it picks another one. The new answer is a sibling
   beside the original, which stays, so you can compare the two in the graph. An
   answer that failed or was stopped, with nothing asked under it, is replaced in
   its place instead.
 - **Edit:** click **Edit** beside a question (or press **↑** in an empty box to
   edit the last one), change it, and click **Ask** (or **⌘Enter**). The edited
   question becomes a new branch beside the original, which stays as it was. **Esc** cancels.
+- **Versions:** a turn that was retried or edited shows **‹ 2/3 ›** under its
+  answer (thread roots count too). Step through the versions there; each shows
+  the latest branch asked under it.
+- **Sources:** an answer that used web search lists its sources as numbered chips
+  under it, matching its `[1]`, `[2]` citations.
 - **Continue a line of thought:** click the node you want to build on, then ask —
-  a new child node appears beneath it.
+  a new child node appears beneath it. Or click **Branch** under an earlier answer
+  in the chat to ask from there.
 - **Branch:** click an *earlier* node and ask something different. The composer
   says **↳ New branch from turn N** when a node already has a follow-up. That node
   now has two children — two independent directions. Each branch only ever sees the
