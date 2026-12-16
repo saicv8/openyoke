@@ -1,4 +1,5 @@
 // Entry point. Importing a module wires up its part of the page; then boot.
+import './composer.js';
 import './conversations.js';
 import './dialogs.js';
 import './graph.js';

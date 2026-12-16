@@ -1158,6 +1158,9 @@ button.danger-solid:hover {
   background: var(--bubble);
   padding: 7px 11px;
   border-radius: var(--radius-md);
+  /* Keep the lines Shift+Enter made, and wrap long words. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The question belonging to the selected card — the panel scrolls here on
@@ -1231,57 +1234,192 @@ button.danger-solid:hover {
   line-height: 1.65;
 }
 
-/* Composer */
+/* --- Composer card ---------------------------------------------------------- */
 
+/* A rounded card: the question box, and a bar of controls under it. The card
+   is the box's visible edge, so it gets the control border (3:1, like any
+   input) and the focus ring. */
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   width: min(var(--chat-max), calc(100% - 2 * var(--space-5)));
   margin: 0 auto var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+/* Grows with its text (js/composer.js sets the height), up to a cap, then
+   scrolls. */
 #node-prompt {
+  display: block;
+  min-height: calc(1.5em + 8px);
+  max-height: min(40vh, 320px);
+  padding: 4px var(--space-1);
+  border: none;
+  border-radius: 0;
+  background: transparent;
   resize: none;
+  overflow-y: auto;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
+#node-prompt:focus {
+  box-shadow: none;
+}
 
-.panel-actions {
+/* "↳ New branch from turn N": shown when the question will be another
+   follow-up beside ones already asked. */
+.branch-chip {
+  align-self: flex-start;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.composer-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 }
-.panel-actions-left,
-.panel-actions-right {
+.composer-tools,
+.composer-send {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-1);
   min-width: 0;
+}
+
+.composer-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+.composer-icon:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.composer-icon:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+.composer-icon:disabled:hover {
+  background: transparent;
+}
+.composer-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* On/off pill. On, the fill and edge go jade; the label stays in the text
+   colour, which reads better on the soft fill than the accent does. */
+.composer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.composer-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.composer-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.composer-toggle[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.composer-toggle[aria-pressed='true'] svg {
+  color: var(--accent);
 }
 
 /* The model picker sits in the composer until #41 gives it a popover. */
 .composer-model select {
   width: auto;
-  max-width: 240px;
+  max-width: 220px;
   padding: 4px 6px;
-  font-size: var(--fs-sm);
-}
-
-.toggle {
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border-color: transparent;
+  background: transparent;
   color: var(--text-muted);
   font-size: var(--fs-sm);
-  padding: 5px 10px;
 }
-.toggle:hover {
+.composer-model select:hover {
   background: var(--hover);
+  color: var(--text);
 }
-.toggle.active {
+
+/* Send, which is Stop while an answer is written. */
+.send-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
   background: var(--accent);
-  border-color: var(--accent);
   color: var(--on-accent);
+}
+.send-button:hover {
+  background: var(--accent-hover);
+}
+.send-button:disabled {
+  background: var(--bg-canvas);
+  color: var(--text-faint);
+  cursor: default;
+}
+.send-button svg {
+  width: 16px;
+  height: 16px;
+}
+.send-button .icon-stop,
+.send-button.generating .icon-send {
+  display: none;
+}
+.send-button.generating .icon-stop {
+  display: block;
+}
+.send-button.generating,
+.send-button.generating:hover {
+  background: var(--text);
+  color: var(--bg);
+}
+.send-button.generating:disabled {
+  opacity: 0.5;
+}
+
+/* Delete in the graph pane's toolbar: quiet until hovered. */
+.head-button-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 /* --- Rendered markdown inside assistant bubbles --------------------------- */

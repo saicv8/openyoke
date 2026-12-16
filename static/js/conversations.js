@@ -1,6 +1,7 @@
 // The conversation list in the sidebar, and opening a conversation. The list
 // holds metadata only; a conversation's nodes are fetched when it's opened.
 import { invoke } from './api.js';
+import { loadWebSearch } from './composer.js';
 import { confirmDialog } from './dialogs.js';
 import { statusDiv } from './dom.js';
 import { fitViewport, renderGraph } from './graph.js';
@@ -156,6 +157,7 @@ export async function openConversation(id, loaded = null) {
   // Back where it was left. A file from before this was saved, or whose
   // active node has gone, starts on a new thread.
   state.activeLeaf = state.nodeIndex.has(conversation.activeLeaf) ? conversation.activeLeaf : null;
+  loadWebSearch(conversation.webSearch);
   renderGraph();
   fitViewport();
   renderPanel();

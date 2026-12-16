@@ -95,13 +95,13 @@ The Claude-style shell, on top of foundations that make every later feature chea
 
 - ✅ New design tokens: warm neutrals (light and dark), jade accent, spacing and radius scales; bundled open-licensed fonts (serif for answers, sans for UI).
 - ✅ Layout: sidebar · centred chat column · right pane with `Graph | Artifact`; the graph is open by default and can expand to fill the window. Settings and Models are full pages.
-- 📋 Composer card: Enter to send, Shift+Enter for a newline, Send ↔ Stop, attach / web / think / tools controls.
+- ✅ Composer card: Enter to send, Shift+Enter for a newline, Send ↔ Stop, attach (from v0.3) and web controls; Think and Tools join with their epics.
 - 📋 Model picker in the composer: grouped by provider, searchable, capability icons, **Local** vs **Cloud · Provider** shown before you send; remembered per conversation.
 - 📋 Messages: user bubbles, serif assistant prose, hover actions (Copy, Retry ▾, Edit, Branch), `‹ 2/3 ›` sibling switcher, source chips.
 - 📋 Markdown stack: nested lists, blockquotes, task lists, tables, syntax-highlighted code with Copy, and maths — all under the existing CSP.
 - 📋 Graph pane: active path highlighted, auto-pan to the current node, **Fit**, **Tidy** auto-layout, collapse / expand a subtree.
 - 📋 Settings and Models become full pages; toasts replace the status line; Ollama connection indicator.
-- 📋 Web search defaults to **off** (principle 1), remembered per conversation.
+- ✅ Web search defaults to **off** (principle 1), remembered per conversation.
 - 📋 Keyboard and accessibility: keyboard navigation between nodes, visible focus states, a shortcut cheat-sheet, screen-reader labels for canvas nodes and streaming regions, and a contrast audit of both themes.
 
 ### Epic: Organising conversations

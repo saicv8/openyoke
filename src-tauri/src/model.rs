@@ -59,6 +59,10 @@ pub struct ConversationMeta {
     /// The node at the end of the path the chat shows.
     #[serde(default)]
     pub active_leaf: Option<u64>,
+    /// Whether the composer's Web toggle is on in this conversation. Off
+    /// unless turned on: nothing goes to a search engine by default.
+    #[serde(default)]
+    pub web_search: bool,
 }
 
 /// One conversation file: its metadata, flattened to the top level, and its
@@ -291,6 +295,7 @@ pub struct ConversationPatch {
     pub model: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable")]
     pub active_leaf: Option<Option<u64>>,
+    pub web_search: Option<bool>,
 }
 
 /// Tells a field that's present but null (`Some(None)`) apart from one that's
@@ -326,6 +331,9 @@ impl ConversationPatch {
         }
         if let Some(active_leaf) = self.active_leaf {
             meta.active_leaf = active_leaf;
+        }
+        if let Some(web_search) = self.web_search {
+            meta.web_search = web_search;
         }
     }
 }
@@ -388,6 +396,7 @@ mod tests {
                 project_id: Some(9),
                 model: Some("anthropic:claude".into()),
                 active_leaf: Some(7),
+                web_search: true,
             },
             nodes: vec![full_node()],
         };
@@ -410,6 +419,7 @@ mod tests {
         assert_eq!(value["id"], 4);
         assert_eq!(value["titleSource"], "auto");
         assert_eq!(value["activeLeaf"], 7);
+        assert_eq!(value["webSearch"], false);
         assert!(value.get("meta").is_none(), "metadata is flattened");
 
         let node = &value["nodes"][0];
@@ -550,6 +560,24 @@ mod tests {
         patch(json!({ "title": "Generated", "titleSource": "auto" })).apply(&mut meta);
         assert_eq!(meta.title, "Mine");
         assert_eq!(meta.title_source, TitleSource::User);
+    }
+
+    #[test]
+    fn web_search_is_off_until_turned_on_and_a_patch_sets_it() {
+        // A file from before the toggle was saved per conversation.
+        let old: ConversationMeta =
+            serde_json::from_value(json!({ "id": 1, "title": "Old" })).unwrap();
+        assert!(!old.web_search);
+
+        let mut meta = ConversationMeta {
+            active_leaf: Some(5),
+            ..Default::default()
+        };
+        patch(json!({ "webSearch": true })).apply(&mut meta);
+        assert!(meta.web_search);
+        assert_eq!(meta.active_leaf, Some(5));
+        patch(json!({ "webSearch": false })).apply(&mut meta);
+        assert!(!meta.web_search);
     }
 
     #[test]

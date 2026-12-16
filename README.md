@@ -150,23 +150,25 @@ A conversation is a tree of nodes, each node being one question + answer. The
 chat shows one path through it, from the first question down to the node you're
 on; the graph beside it shows the whole tree, with that node highlighted.
 
-- **Start:** click **New chat** (sidebar) or **+ New thread** (graph pane),
-  type in the **Ask the next question…** box, and hit **Ask**. Your question
+- **Start:** click **New chat** (sidebar) or **+ New thread** (graph pane), type
+  your question and press **Enter** (**Shift+Enter** for a new line). Your question
   becomes the first node and the answer streams in live.
-- **Stop:** while an answer streams, **Ask** becomes **Stop** (or press **Esc**).
-  What it has written so far is kept.
+- **Stop:** while an answer streams, the send button becomes **Stop** (or press
+  **Esc**). What it has written so far is kept. You can type your next question
+  meanwhile; **Enter** sends it once the answer is done.
 - **Retry:** under each answer, **Retry** asks the same question again with the
   same model, and **Retry with…** picks another one. The new answer is a sibling
   beside the original, which stays, so you can compare the two in the graph. An
   answer that failed or was stopped, with nothing asked under it, is replaced in
   its place instead.
 - **Edit:** click **Edit** beside a question (or press **↑** in an empty box to
-  edit the last one), change it, and **Ask**. The edited question becomes a new
-  branch beside the original, which stays as it was. **Esc** cancels.
+  edit the last one), change it, and click **Ask** (or **⌘Enter**). The edited
+  question becomes a new branch beside the original, which stays as it was. **Esc** cancels.
 - **Continue a line of thought:** click the node you want to build on, then ask —
   a new child node appears beneath it.
-- **Branch:** click an *earlier* node and ask something different. That node now
-  has two children — two independent directions. Each branch only ever sees the
+- **Branch:** click an *earlier* node and ask something different. The composer
+  says **↳ New branch from turn N** when a node already has a follow-up. That node
+  now has two children — two independent directions. Each branch only ever sees the
   path from the root down to itself, so alternatives never contaminate each other.
 - **Navigate the canvas:** drag the background to **pan**, scroll to **zoom**, and
   drag a node to **reposition** it (positions are saved). Click a node to read the
@@ -174,17 +176,18 @@ on; the graph beside it shows the whole tree, with that node highlighted.
 - **The graph pane:** drag its edge to resize it, **⤢** to expand it over the whole
   window (again to put it back), and **✕** to hide it. In a narrow window it slides
   over the chat instead; open it from the button at the top right of the chat.
-- **Delete:** remove a node and everything after it with **Delete node** under the
-  question box; delete a whole conversation by hovering it in the sidebar and
-  clicking the trash icon.
+- **Delete:** remove the node you're on and everything after it with the trash icon
+  in the graph pane's toolbar; delete a whole conversation by hovering it in the
+  sidebar and clicking its trash icon.
 
-### 5. Web search (on by default)
+### 5. Web search (off until you turn it on)
 
-The **🌐 Web** toggle in the composer is on by default. When it's on, OpenYoke
-searches the web for your question and feeds the results — with sources — into the
-prompt. This works with **any** model, including local ones, so an offline model
-can still answer with current information. The sources are saved with the answer,
-numbered the way it cites them. Toggle it off for a plain answer.
+The **Web** toggle in the composer is off by default, so nothing goes to a search
+engine unless you ask. Each conversation remembers whether you turned it on. When
+it's on, OpenYoke searches the web for your question and feeds the results — with
+sources — into the prompt. This works with **any** model, including local ones, so
+an offline model can still answer with current information. The sources are saved
+with the answer, numbered the way it cites them. Toggle it off for a plain answer.
 
 ### 6. Tune the system prompt (optional)
 

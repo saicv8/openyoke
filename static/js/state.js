@@ -15,7 +15,9 @@ export const state = {
   savedDefaultModel: '',
   // Set when the saved model is missing at load; surfaced after boot finishes.
   modelWarning: '',
-  webSearchOn: true, // web search on by default
+  // The composer's Web toggle, as the open conversation saved it. Off by
+  // default: nothing goes to a search engine unless asked (VISION principle 1).
+  webSearchOn: false,
 
   // --- The open conversation's graph ---
   nodeIndex: new Map(), // id -> node object (active conversation only)

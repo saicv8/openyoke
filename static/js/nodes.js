@@ -8,6 +8,7 @@ import {
   syncConversation,
   titleFrom,
 } from './conversations.js';
+import { clearPrompt, syncSend } from './composer.js';
 import { confirmDialog, confirmOpen } from './dialogs.js';
 import { modelSelect, newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCardAnswer } from './graph.js';
@@ -19,7 +20,6 @@ import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
 
 const nodeForm = document.getElementById('node-form');
 const nodeSend = document.getElementById('node-send');
-const webToggle = document.getElementById('web-toggle');
 
 // The generation running now, so Stop can name it: its id, and whether Stop
 // has been asked for. Null when nothing is generating.
@@ -28,18 +28,19 @@ let running = null;
 function setGenerating(generating) {
   state.generating = generating;
   if (generating) state.editingNodeId = null; // started events re-render the panel
-  // While an answer streams, Ask becomes Stop.
+  // While an answer streams, Send becomes Stop. The box stays open, so the
+  // next question can be written meanwhile; it just can't be sent yet.
   nodeSend.disabled = false;
-  nodeSend.textContent = generating ? 'Stop' : 'Ask';
-  nodeSend.title = generating ? 'Stop the answer and keep what it has written (Esc)' : '';
-  nodeSend.classList.toggle('primary', !generating);
-  nodeSend.classList.toggle('danger-solid', generating);
-  nodePrompt.disabled = generating;
+  nodeSend.classList.toggle('generating', generating);
+  const label = generating ? 'Stop, keeping what it has written (Esc)' : 'Send (Enter)';
+  nodeSend.title = label;
+  nodeSend.setAttribute('aria-label', label);
   nodeDelete.disabled = generating;
   newThreadButton.disabled = generating;
   document.querySelectorAll('.msg-retry, .msg-retry-with, .msg-edit-open').forEach((control) => {
     control.disabled = generating;
   });
+  syncSend();
 }
 
 /// Put a node the backend sent on screen, or bring the one there up to date.
@@ -159,6 +160,8 @@ async function send({
       case 'started':
         started = true;
         nodeId = event.node.id;
+        // The question is on its node now, whatever happens to the answer.
+        if (typed) clearPrompt(question);
         showNode(conversationId, event.node);
         if (conversationId === state.currentConversationId) selectNode(nodeId);
         // Stop was pressed before the backend had registered the generation.
@@ -198,8 +201,6 @@ async function send({
       channel,
     });
     settle(node);
-    // The question is kept on its node now, failed or not.
-    if (typed) nodePrompt.value = '';
     statusDiv.textContent = describe(node);
 
     if (wasEmpty) {
@@ -392,11 +393,3 @@ transcript.addEventListener('change', (event) => {
   const picker = event.target.closest('.msg-retry-with');
   if (picker?.value) retry(Number(picker.dataset.retry), picker.value);
 });
-webToggle.addEventListener('click', () => {
-  state.webSearchOn = !state.webSearchOn;
-  webToggle.classList.toggle('active', state.webSearchOn);
-  webToggle.title = state.webSearchOn
-    ? 'Web search is ON — results are searched and used in the answer'
-    : 'Search the web and use the results in the answer (works with any model)';
-});
-webToggle.classList.toggle('active', state.webSearchOn); // reflect the default-on state
