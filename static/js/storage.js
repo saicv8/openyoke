@@ -6,14 +6,17 @@ import { fetchModels } from './models.js';
 import { loadSettings } from './settings.js';
 import { state } from './state.js';
 
+// --- Settings → Storage -----------------------------------------------------
 const storagePathInput = document.getElementById('storage-path');
 const changeStorageButton = document.getElementById('change-storage');
+const changeStorageError = document.getElementById('change-storage-error');
 
 // --- Storage modal elements -------------------------------------------------
 const storageModal = document.getElementById('storage-modal');
 const storageInput = document.getElementById('storage-input');
 const storageError = document.getElementById('storage-error');
 const storageSaveButton = document.getElementById('storage-save');
+const storageBrowseButton = document.getElementById('storage-browse');
 
 // ============================================================================
 // Storage gate (required before anything else loads)
@@ -77,7 +80,37 @@ storageSaveButton.addEventListener('click', saveStorageDir);
 storageInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') saveStorageDir();
 });
+// The system's folder picker. Null if the user cancelled; throws if it
+// couldn't open.
+async function pickFolder() {
+  try {
+    return await invoke('pick_folder');
+  } catch (error) {
+    throw new Error(`Couldn't open the folder picker: ${error}`);
+  }
+}
+
+storageBrowseButton.addEventListener('click', async () => {
+  try {
+    const path = await pickFolder();
+    if (!path) return;
+    storageInput.value = path;
+    storageError.textContent = '';
+  } catch (error) {
+    storageError.textContent = error.message;
+  }
+});
+
+// Switch to another folder from Settings, then load it the way startup does.
 changeStorageButton.addEventListener('click', async () => {
-  const status = await invoke('get_storage_status');
-  showStorageModal(status);
+  changeStorageError.textContent = '';
+  try {
+    const path = await pickFolder();
+    if (!path || path === storagePathInput.value) return;
+    await invoke('set_storage_dir', { path });
+  } catch (error) {
+    changeStorageError.textContent = error.message || String(error);
+    return;
+  }
+  await boot();
 });

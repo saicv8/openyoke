@@ -226,7 +226,7 @@ fn every_provider_reports_a_stream_cut_short_as_dropped() {
 async fn live(model_ref: &str, settings: Settings) {
     let (provider, model) = provider_for(model_ref, &settings).unwrap();
     assert!(
-        !models(provider.as_ref()).await.is_empty(),
+        !models(provider.as_ref()).await.models.is_empty(),
         "no models listed"
     );
     let capabilities = provider.capabilities(&model).await;
@@ -280,7 +280,9 @@ async fn live_ollama() {
 async fn live_ollama_capabilities() {
     let (provider, _) = provider_for("ollama:llama3.2:1b", &local_ollama()).unwrap();
     let listed = models(provider.as_ref()).await;
+    assert!(listed.reachable);
     let model = listed
+        .models
         .iter()
         .find(|m| m.id == "llama3.2:1b")
         .expect("llama3.2:1b is installed");

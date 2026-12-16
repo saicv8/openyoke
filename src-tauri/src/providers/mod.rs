@@ -109,16 +109,25 @@ pub struct ModelInfo {
     pub capabilities: Capabilities,
 }
 
+/// A provider's models, and whether it answered when asked for them.
+pub struct ModelList {
+    pub models: Vec<ModelInfo>,
+    /// False when the listing failed and the fallbacks stand in. For Ollama
+    /// that means the server isn't running, or isn't at the URL set.
+    pub reachable: bool,
+}
+
 /// A provider's models and what each can do. When the provider can't list
 /// them, its fallback models stand in, so a provider that is set up still has
 /// something to pick.
-pub async fn models(provider: &dyn Provider) -> Vec<ModelInfo> {
-    let ids = provider
-        .list_models()
-        .await
-        .unwrap_or_else(|_| provider.fallback_models());
+pub async fn models(provider: &dyn Provider) -> ModelList {
+    let (ids, reachable) = match provider.list_models().await {
+        Ok(ids) => (ids, true),
+        Err(_) => (provider.fallback_models(), false),
+    };
     let capabilities = join_all(ids.iter().map(|id| provider.capabilities(id))).await;
-    ids.into_iter()
+    let models = ids
+        .into_iter()
         .zip(capabilities)
         .map(|(id, capabilities)| ModelInfo {
             id,
@@ -126,7 +135,8 @@ pub async fn models(provider: &dyn Provider) -> Vec<ModelInfo> {
             local: provider.local(),
             capabilities,
         })
-        .collect()
+        .collect();
+    ModelList { models, reachable }
 }
 
 /// Capabilities looked up once per model and kept for the rest of the run.
@@ -489,12 +499,16 @@ mod tests {
         }
     }
 
-    fn listed(provider: &Fake) -> Vec<(String, bool, bool)> {
+    fn list(provider: &Fake) -> ModelList {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        runtime
-            .block_on(models(provider))
+        runtime.block_on(models(provider))
+    }
+
+    fn listed(provider: &Fake) -> Vec<(String, bool, bool)> {
+        list(provider)
+            .models
             .into_iter()
             .map(|m| {
                 assert_eq!(m.provider, "fake");
@@ -523,6 +537,20 @@ mod tests {
             listing: Err("offline".into()),
         };
         assert_eq!(listed(&provider), vec![("spare-vision".into(), true, true)]);
+    }
+
+    #[test]
+    fn a_listing_says_whether_the_provider_answered() {
+        let answered = Fake {
+            listing: Ok(Vec::new()),
+        };
+        let offline = Fake {
+            listing: Err("connection refused".into()),
+        };
+        // Answering with no models is still answering: Ollama is up, with
+        // nothing installed yet.
+        assert!(list(&answered).reachable);
+        assert!(!list(&offline).reachable);
     }
 
     #[test]

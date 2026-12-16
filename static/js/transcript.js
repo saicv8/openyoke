@@ -1,17 +1,12 @@
-// The side panel: the selected branch's transcript, and the divider that
-// resizes the panel.
+// The chat: the path from the root to the active node, read top to bottom.
+import { invoke } from './api.js';
 import { modelSelect, newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import { cardById } from './graph.js';
 import { renderMarkdown } from './markdown.js';
 import { state } from './state.js';
-import { PROVIDERS, splitModel, truncate } from './util.js';
+import { PROVIDERS, splitModel } from './util.js';
 
-const panelTitle = document.getElementById('panel-title');
-const graphView = document.getElementById('view-graph');
-const nodePanel = document.getElementById('node-panel');
-const panelResizer = document.getElementById('panel-resizer');
-
-// --- Selection + side panel -------------------------------------------------
+// --- The active node and its path ------------------------------------------
 
 function displayPath(id) {
   const chain = [];
@@ -171,7 +166,7 @@ function answerFooter(node) {
   const { provider, id } = splitModel(node.model);
   const footer = document.createElement('div');
   footer.className = `msg-model provider-${provider}`;
-  if (node.id === state.selectedNodeId) footer.classList.add('current');
+  if (node.id === state.activeLeaf) footer.classList.add('current');
   if (id) {
     const dot = document.createElement('span');
     dot.className = 'model-dot';
@@ -211,14 +206,13 @@ function scrollToTurn(questionEl) {
 export function renderPanel(scroll = 'question') {
   const priorScroll = transcript.scrollTop;
   transcript.innerHTML = '';
-  nodeDelete.classList.toggle('hidden', state.selectedNodeId == null);
+  nodeDelete.classList.toggle('hidden', state.activeLeaf == null);
   // The button only makes sense when a node is selected — it's the way OUT of a
   // thread into a fresh one. With nothing selected you're already composing a
   // new thread, so it would be a no-op.
-  newThreadButton.classList.toggle('hidden', state.selectedNodeId == null);
+  newThreadButton.classList.toggle('hidden', state.activeLeaf == null);
 
-  if (state.selectedNodeId == null) {
-    panelTitle.textContent = 'New thread';
+  if (state.activeLeaf == null) {
     const hint = document.createElement('div');
     hint.className = 'panel-hint';
     hint.textContent = 'Starting a new, unconnected thread. Ask a question to create its first node.';
@@ -226,14 +220,12 @@ export function renderPanel(scroll = 'question') {
     return;
   }
 
-  const node = state.nodeIndex.get(state.selectedNodeId);
-  panelTitle.textContent = truncate(node ? node.question : 'Node', 40) || 'Node';
   let selectedQuestion = null;
-  displayPath(state.selectedNodeId).forEach((n) => {
+  displayPath(state.activeLeaf).forEach((n) => {
     const question = n.id === state.editingNodeId ? questionEditor(n) : questionTurn(n);
     // The selected node is the last link in the chain; mark its question so it
     // reads as "this is the turn you clicked" among its ancestors.
-    if (n.id === state.selectedNodeId) {
+    if (n.id === state.activeLeaf) {
       question.classList.add('current');
       question.querySelector('.message.user')?.classList.add('current');
       selectedQuestion = question;
@@ -264,12 +256,25 @@ export function renderPanel(scroll = 'question') {
   else scrollToTurn(selectedQuestion);
 }
 
+/// Make `id` the active node (null: a new thread) and show the path to it.
 export function selectNode(id, scroll = 'question') {
-  if (state.selectedNodeId != null) cardById.get(state.selectedNodeId)?.classList.remove('selected');
-  state.selectedNodeId = id;
+  const previous = state.activeLeaf;
+  if (previous != null) cardById.get(previous)?.classList.remove('selected');
+  state.activeLeaf = id;
   state.editingNodeId = null; // an open edit belongs to the branch on screen
   if (id != null) cardById.get(id)?.classList.add('selected');
   renderPanel(scroll);
+  if (id !== previous) rememberActiveLeaf(id);
+}
+
+/// Save which node the chat is on, so the conversation reopens there. The
+/// backend moves it itself when it adds or deletes a node; this is for the
+/// user moving around. If it can't be saved, the conversation just reopens
+/// where it was: not worth interrupting anyone for.
+function rememberActiveLeaf(id) {
+  const conversationId = state.currentConversationId;
+  if (conversationId == null) return;
+  invoke('update_conversation', { conversationId, patch: { activeLeaf: id } }).catch(() => {});
 }
 
 /// Start a new, unconnected thread: deselect so the next question becomes a
@@ -284,60 +289,3 @@ export function startNewThread(pos = null) {
 }
 
 newThreadButton.addEventListener('click', () => startNewThread());
-
-// --- Resizable side panel ---------------------------------------------------
-
-// These three mirror --panel-min / --graph-min / --resizer-w in styles.css,
-// which enforces the same bounds on the rendered layout.
-const PANEL_MIN = 280;
-const GRAPH_MIN = 320; // the canvas keeps this much, and the panel gets the rest
-const RESIZER_W = 6;
-const PANEL_WIDTH_KEY = 'openyoke.panelWidth';
-let resizing = false;
-let resizeStartX = 0;
-let resizeStartWidth = 0;
-
-/// How wide the panel is allowed to get. The only real constraint is leaving a
-/// usable canvas, so measure the row the panel actually sits in — that already
-/// accounts for the sidebar being open or shut — and hand over everything past
-/// GRAPH_MIN. On any normal window this is well over half the width.
-function panelMaxWidth() {
-  // The Models tab hides the graph view, which measures 0; fall back to the window.
-  const row = graphView.getBoundingClientRect().width || window.innerWidth;
-  return Math.max(PANEL_MIN, row - RESIZER_W - GRAPH_MIN);
-}
-
-function clampPanelWidth(px) {
-  return Math.min(panelMaxWidth(), Math.max(PANEL_MIN, px));
-}
-
-function setPanelWidth(px) {
-  graphView.style.setProperty('--panel-width', `${clampPanelWidth(px)}px`);
-}
-
-panelResizer.addEventListener('mousedown', (e) => {
-  resizing = true;
-  resizeStartX = e.clientX;
-  resizeStartWidth = nodePanel.getBoundingClientRect().width;
-  panelResizer.classList.add('dragging');
-  document.body.style.userSelect = 'none';
-  e.preventDefault();
-});
-
-window.addEventListener('mousemove', (e) => {
-  if (!resizing) return;
-  // The panel is on the left, so dragging the divider right widens it.
-  setPanelWidth(resizeStartWidth + (e.clientX - resizeStartX));
-});
-
-window.addEventListener('mouseup', () => {
-  if (!resizing) return;
-  resizing = false;
-  panelResizer.classList.remove('dragging');
-  document.body.style.userSelect = '';
-  localStorage.setItem(PANEL_WIDTH_KEY, String(Math.round(nodePanel.getBoundingClientRect().width)));
-});
-
-// Restore the saved panel width on load.
-const savedPanelWidth = Number(localStorage.getItem(PANEL_WIDTH_KEY));
-if (savedPanelWidth) setPanelWidth(savedPanelWidth);

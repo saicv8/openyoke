@@ -70,7 +70,7 @@ export function addNodeCard(node) {
   card.dataset.nodeId = String(node.id);
   card.style.left = `${node.x}px`;
   card.style.top = `${node.y}px`;
-  if (node.id === state.selectedNodeId) card.classList.add('selected');
+  if (node.id === state.activeLeaf) card.classList.add('selected');
   // A node is saved as soon as it's asked, so a card can be waiting for its
   // answer, or show that the answer failed.
   const kind = node.status?.kind;
@@ -194,9 +194,16 @@ export function renderGraph() {
   });
 }
 
+// Asked to fit while the pane was shut, so do it once the pane opens.
+let fitPending = false;
+
 export function fitViewport() {
   const rect = viewport.getBoundingClientRect();
-  if (!rect.width) return;
+  if (!rect.width) {
+    fitPending = true;
+    return;
+  }
+  fitPending = false;
   const nodes = [...state.nodeIndex.values()];
   if (!nodes.length) {
     zoom = 1;
@@ -361,6 +368,12 @@ function onWheel(e) {
   zoom = newZoom;
   applyTransform();
 }
+
+// The pane can be shut, or on another page, when a conversation opens; the
+// canvas has no size then, so the fit waits until it has one.
+new ResizeObserver(() => {
+  if (fitPending) fitViewport();
+}).observe(viewport);
 
 // Bind gestures to #graph-viewport, not #graph-world: the world collapses to a
 // 0x0 box (all children are absolutely positioned), so events on empty canvas

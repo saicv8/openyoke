@@ -41,7 +41,7 @@ Most local-LLM tools give you a plain chat box. OpenYoke gives you a **thinking 
 - ✍️ **Streaming responses** — tokens render live as the model generates, like the tools you already love.
 - 📚 **In-app model management** — browse open models (Llama, Qwen, Mistral, Gemma, Phi, DeepSeek, and more), pull them with progress, and remove them to reclaim disk.
 - 💾 **Your data, your folder** — pick where conversations and settings are saved; everything persists across restarts as plain JSON.
-- 🎨 **Calm, warm UI** — warm neutrals with a jade accent, answers set in a bundled serif (or sans, if you prefer), and every colour checked for WCAG AA contrast. **Light and dark themes** (explicit or following your system), an adjustable **text size**, and a sidebar you can slide shut with `⌘B` when you want the full window for thinking. Configuration lives in one **Settings** dialog and saves as you type.
+- 🎨 **Calm, warm UI** — warm neutrals with a jade accent, answers set in a bundled serif (or sans, if you prefer), and every colour checked for WCAG AA contrast. **Light and dark themes** (explicit or following your system), an adjustable **text size**, and a sidebar you can slide shut with `⌘B` when you want the full window for thinking. The chat sits in a centred column with the graph in a pane beside it, which you can resize, hide, or expand to fill the window. **Settings** and **Models** are full pages, and settings save as you type.
 - 🔌 **Local *and* cloud — your choice.** Run open models locally with Ollama, or bring your own API key for **Anthropic (Claude)**, **OpenAI (and any OpenAI-compatible API — OpenRouter, Groq, etc.)**, and **Google Gemini**. Pick any model per question, all in the same branching UI. Keys are stored locally and sent only to the provider.
 - 🌐 **Web search for *any* model.** Toggle it on and OpenYoke searches the web itself and feeds cited results into the prompt — so even a local, offline-trained model can answer with current information. No search API key required.
 
@@ -81,7 +81,7 @@ winget install Ollama.Ollama                          # or the installer from ol
 curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-Make sure it's running (`ollama serve`) — it listens on `http://127.0.0.1:11434`, the address OpenYoke connects to by default. You do **not** need to pull models from the terminal; do it from the Models tab.
+Make sure it's running (`ollama serve`) — it listens on `http://127.0.0.1:11434`, the address OpenYoke connects to by default. You do **not** need to pull models from the terminal; do it from the **Models** page.
 
 ### Run the app
 
@@ -107,21 +107,23 @@ cargo test
 
 ### 1. First launch — choose a storage folder
 
-The first time you open OpenYoke it asks where to save your data. Enter an
-**absolute path** (e.g. `/Users/you/OpenYoke`) and click **Save & continue**.
+The first time you open OpenYoke it asks where to save your data. Click
+**Choose…** to pick a folder, or type its full path (e.g. `/Users/you/OpenYoke`),
+then click **Save & continue**.
 Your conversations and settings live there; you can change it later from
 **Settings → Storage**.
 
-> **Where are the settings?** Everything configurable — appearance, Ollama URL,
-> cloud API keys, system prompt, storage folder — is behind the **Settings**
-> button at the bottom of the sidebar. Changes save as you make them; there's no
-> Save button.
+> **Where are the settings?** Everything configurable — system prompt,
+> appearance, Ollama URL, cloud API keys, storage folder — is on the **Settings**
+> page, from the button at the bottom of the sidebar. Changes save as you make
+> them; there's no Save button. **Esc** takes you back to the chat.
 
 ### 2. Get a model to chat with
 
 You can use local models, cloud models, or both.
 
-**Local models (via Ollama)** — open the **Models** tab:
+**Local models (via Ollama)** — open **Models** in the sidebar. The dot beside
+**Ollama** at the bottom of the sidebar is green when OpenYoke can reach it.
 - **Model library** lists open models pulled live from Ollama. Type in the
   search box to filter, then click a size (e.g. `3B`) to download it — a progress
   bar shows the pull.
@@ -131,23 +133,24 @@ You can use local models, cloud models, or both.
   (vision, tools, thinking, context size), and you can delete them there to
   reclaim disk.
 
-**Cloud models (bring your own key)** — open **Settings → Cloud API keys** and
+**Cloud models (bring your own key)** — open **Settings → Providers** and
 paste a key for **Anthropic**, **OpenAI**, and/or **Google Gemini** (OpenAI also
 takes an optional base URL for OpenRouter/Groq/etc.). Keys save as you type, and
 are stored locally and only sent to that provider.
 
 ### 3. Pick your model
 
-Use the **Active model** dropdown at the top of the sidebar. Models are grouped by
-provider (Ollama, Anthropic, OpenAI, Google). Your selection is remembered, and
+Use the model dropdown under the question box. Models are grouped by provider
+(Ollama, Anthropic, OpenAI, Google). Your selection is remembered, and
 you can use a different model on different branches.
 
 ### 4. Have a (branching) conversation
 
-The **Graph** tab is where you chat. A conversation is a tree of nodes, each node
-being one question + answer.
+A conversation is a tree of nodes, each node being one question + answer. The
+chat shows one path through it, from the first question down to the node you're
+on; the graph beside it shows the whole tree, with that node highlighted.
 
-- **Start:** click **New conversation** (sidebar) or **+ New thread** (side panel),
+- **Start:** click **New chat** (sidebar) or **+ New thread** (graph pane),
   type in the **Ask the next question…** box, and hit **Ask**. Your question
   becomes the first node and the answer streams in live.
 - **Stop:** while an answer streams, **Ask** becomes **Stop** (or press **Esc**).
@@ -166,11 +169,14 @@ being one question + answer.
   has two children — two independent directions. Each branch only ever sees the
   path from the root down to itself, so alternatives never contaminate each other.
 - **Navigate the canvas:** drag the background to **pan**, scroll to **zoom**, and
-  drag a node to **reposition** it (positions are saved). Click a node to open its
-  full path transcript in the side panel.
-- **Delete:** remove a node and everything after it with **Delete node** in the
-  panel; delete a whole conversation by hovering it in the sidebar and clicking the
-  trash icon.
+  drag a node to **reposition** it (positions are saved). Click a node to read the
+  path to it in the chat. A conversation reopens on the node you left it on.
+- **The graph pane:** drag its edge to resize it, **⤢** to expand it over the whole
+  window (again to put it back), and **✕** to hide it. In a narrow window it slides
+  over the chat instead; open it from the button at the top right of the chat.
+- **Delete:** remove a node and everything after it with **Delete node** under the
+  question box; delete a whole conversation by hovering it in the sidebar and
+  clicking the trash icon.
 
 ### 5. Web search (on by default)
 

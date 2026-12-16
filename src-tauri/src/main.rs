@@ -173,6 +173,34 @@ fn set_storage_dir(app: AppHandle, path: String) -> Result<String, String> {
     storage::set_dir(&app, &path)
 }
 
+/// Ask for a folder with the system's own picker, starting in the storage
+/// folder if there is one. `None` if the user cancels. The picker is opened
+/// from here rather than from the window, so the window needs no permission
+/// to open dialogs of its own.
+#[tauri::command]
+async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let mut picker = app
+        .dialog()
+        .file()
+        .set_title("Choose where OpenYoke saves your data");
+    if let Ok(status) = storage::status(&app) {
+        if status.valid {
+            picker = picker.set_directory(&status.path);
+        }
+    }
+    // It waits for the user, so not on a runtime thread. On macOS the picker
+    // itself runs on the main thread; this one only waits for it.
+    let picked = tauri::async_runtime::spawn_blocking(move || picker.blocking_pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    picked
+        .map(|path| path.into_path().map(|p| p.to_string_lossy().into_owned()))
+        .transpose()
+        .map_err(|e| e.to_string())
+}
+
 // --- Settings + conversation commands ---------------------------------------
 
 #[tauri::command]
@@ -538,8 +566,13 @@ async fn list_all_models(app: AppHandle, base_url: String) -> Result<Value, Stri
     let groups: Vec<Value> = configured
         .iter()
         .zip(listed)
-        .map(|(provider, models)| {
-            json!({ "provider": provider.id(), "label": provider.label(), "models": models })
+        .map(|(provider, list)| {
+            json!({
+                "provider": provider.id(),
+                "label": provider.label(),
+                "models": list.models,
+                "reachable": list.reachable,
+            })
         })
         .collect();
     Ok(json!({ "groups": groups }))
@@ -567,11 +600,13 @@ async fn fetch_catalog(app: AppHandle) -> Result<Value, String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(WriteLock::new(()))
         .manage(GenerationRegistry::default())
         .invoke_handler(tauri::generate_handler![
             get_storage_status,
             set_storage_dir,
+            pick_folder,
             load_settings,
             patch_settings,
             list_conversations,

@@ -4,12 +4,14 @@ import { invoke } from './api.js';
 import { confirmDialog } from './dialogs.js';
 import { statusDiv } from './dom.js';
 import { fitViewport, renderGraph } from './graph.js';
+import { showPage } from './pages.js';
 import { state } from './state.js';
 import { renderPanel } from './transcript.js';
 import { truncate } from './util.js';
 
 const newConversationButton = document.getElementById('new-conversation');
 const conversationList = document.getElementById('conversations');
+const chatTitle = document.getElementById('chat-title');
 
 // ============================================================================
 // Conversations (each conversation is a tree of nodes)
@@ -47,7 +49,10 @@ export function renderConversationList() {
     const item = document.createElement('div');
     item.className = 'conversation-item';
     if (conversation.id === state.currentConversationId) item.classList.add('active');
-    item.addEventListener('click', () => openConversation(conversation.id));
+    item.addEventListener('click', () => {
+      showPage('chat');
+      openConversation(conversation.id);
+    });
 
     const title = document.createElement('span');
     title.className = 'conversation-title';
@@ -67,6 +72,13 @@ export function renderConversationList() {
     item.appendChild(del);
     conversationList.appendChild(item);
   });
+  renderChatTitle();
+}
+
+/// Head the chat with the open conversation's title.
+function renderChatTitle() {
+  const open = state.conversations.find((c) => c.id === state.currentConversationId);
+  chatTitle.textContent = open ? open.title : 'New conversation';
 }
 
 async function deleteConversation(id, title) {
@@ -141,7 +153,9 @@ export async function openConversation(id, loaded = null) {
   state.currentConversationId = id;
   state.nodeIndex = new Map();
   conversation.nodes.forEach((n) => state.nodeIndex.set(n.id, n));
-  state.selectedNodeId = null;
+  // Back where it was left. A file from before this was saved, or whose
+  // active node has gone, starts on a new thread.
+  state.activeLeaf = state.nodeIndex.has(conversation.activeLeaf) ? conversation.activeLeaf : null;
   renderGraph();
   fitViewport();
   renderPanel();
@@ -162,4 +176,7 @@ export function syncConversation(meta) {
   else state.conversations.push(meta);
 }
 
-newConversationButton.addEventListener('click', createConversation);
+newConversationButton.addEventListener('click', () => {
+  showPage('chat');
+  createConversation();
+});

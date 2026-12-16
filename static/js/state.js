@@ -19,7 +19,10 @@ export const state = {
 
   // --- The open conversation's graph ---
   nodeIndex: new Map(), // id -> node object (active conversation only)
-  selectedNodeId: null, // null = virtual root (new thread)
+  // The node the chat shows the path to: the context the next question gets.
+  // Null is the virtual root, where a question starts a new thread. Saved on
+  // the conversation, so it reopens where it was left.
+  activeLeaf: null,
   // The node whose question is open for editing in the transcript, if any.
   editingNodeId: null,
   generating: false,

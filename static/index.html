@@ -8,249 +8,360 @@
     <link rel="stylesheet" href="fonts/fonts.css" />
     <link rel="stylesheet" href="styles.css" />
     <!-- Must run before the body paints, so the window never flashes the wrong
-         theme, text size, answer font, or sidebar state. Keep it here, and keep
-         it synchronous. -->
+         theme, text size, answer font, sidebar or graph pane. Keep it here, and
+         keep it synchronous. -->
     <script src="appearance.js"></script>
   </head>
   <body>
     <main class="app-shell">
-      <section id="sidebar" class="sidebar">
+      <nav id="sidebar" class="sidebar" aria-label="Sidebar">
         <!-- Fixed-width inner wrapper: the sidebar collapses by animating its own
              width, and this keeps the content from reflowing as it slides. -->
         <div class="sidebar-inner">
-          <div class="sidebar-scroll">
-            <h1>
-              <img class="brand-mark" src="logo.png" alt="" width="22" height="22" />
-              OpenYoke
-            </h1>
-            <p>Local-first AI harness for open source models.</p>
-            <!-- The model is picked per question, so it stays out here; everything
-                 that's configuration lives behind the Settings button below. -->
-            <label class="field">
-              <span>Active model</span>
-              <select id="model-select"></select>
-            </label>
-            <button id="new-conversation" class="primary">
-              <span class="btn-icon" aria-hidden="true">+</span>New conversation
-            </button>
-            <div class="conversation-list">
-              <h3>Conversations</h3>
-              <div id="conversations"></div>
-            </div>
+          <div class="sidebar-brand">
+            <img class="brand-mark" src="logo.png" alt="" width="22" height="22" />
+            OpenYoke
           </div>
-          <div class="sidebar-foot">
-            <div id="status" class="status">Ready to connect.</div>
-            <button id="open-settings" class="settings-button" type="button">
+
+          <div class="sidebar-nav">
+            <button id="new-conversation" class="nav-item nav-new" type="button">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                stroke-linecap="round" aria-hidden="true">
+                <path d="M8 3.5v9M3.5 8h9" />
+              </svg>
+              New chat
+            </button>
+            <!-- Search (#49) and Projects (v0.4) are placed now so the sidebar
+                 doesn't shuffle when they arrive. -->
+            <button id="nav-search" class="nav-item" type="button" disabled
+              title="Search across conversations is coming in a later update">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
                 stroke-linecap="round" aria-hidden="true">
-                <path d="M2 4.6h5.2M11.4 4.6H14M2 11.4h2.6M8.8 11.4H14" />
-                <circle cx="9.3" cy="4.6" r="1.9" />
-                <circle cx="6.7" cy="11.4" r="1.9" />
+                <circle cx="7" cy="7" r="4.2" />
+                <path d="M10.2 10.2 13.5 13.5" />
               </svg>
-              Settings
+              Search
+              <span class="nav-soon">Soon</span>
+            </button>
+            <button id="nav-projects" class="nav-item" type="button" disabled
+              title="Projects are coming in v0.4">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 4.5c0-.6.4-1 1-1h3.2l1.3 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z" />
+              </svg>
+              Projects
+              <span class="nav-soon">v0.4</span>
+            </button>
+            <button id="nav-models" class="nav-item" type="button" data-page="models">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z" />
+                <path d="M2.5 5 8 8.2 13.5 5M8 8.2v6" />
+              </svg>
+              Models
             </button>
           </div>
+
+          <div class="sidebar-scroll">
+            <h3 class="sidebar-heading">Recents</h3>
+            <div id="conversations"></div>
+          </div>
+
+          <div class="sidebar-foot">
+            <div id="status" class="status" role="status">Ready to connect.</div>
+            <div class="foot-row">
+              <!-- Whether Ollama answered the last model listing (js/models.js). -->
+              <span id="ollama-status" class="ollama-status" data-state="checking"
+                title="Checking for Ollama…">
+                <span class="ollama-dot" aria-hidden="true"></span>
+                Ollama<span id="ollama-state" class="sr-only">: checking</span>
+              </span>
+              <button id="open-settings" class="nav-item settings-button" type="button"
+                data-page="settings">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                  stroke-linecap="round" aria-hidden="true">
+                  <path d="M2 4.6h5.2M11.4 4.6H14M2 11.4h2.6M8.8 11.4H14" />
+                  <circle cx="9.3" cy="4.6" r="1.9" />
+                  <circle cx="6.7" cy="11.4" r="1.9" />
+                </svg>
+                Settings
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
+      </nav>
 
       <section class="main-panel">
-        <nav class="tabs">
-          <button id="sidebar-toggle" class="sidebar-toggle" type="button"
-            title="Hide sidebar (⌘B)" aria-label="Toggle sidebar" aria-expanded="true"
-            aria-controls="sidebar">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect class="panel-fill" x="2.6" y="3.6" width="3" height="8.8" rx="0.8" />
-              <rect x="2" y="3" width="12" height="10" rx="1.5" />
-              <path d="M6.2 3v10" />
-            </svg>
-          </button>
-          <button id="tab-graph" class="tab active" data-view="graph">Graph</button>
-          <button id="tab-models" class="tab" data-view="models">Models</button>
-        </nav>
+        <!-- One handle for the sidebar, in the same corner on every page, so
+             there's always something to click when the sidebar is shut. -->
+        <button id="sidebar-toggle" class="sidebar-toggle head-button" type="button"
+          title="Hide sidebar (⌘B)" aria-label="Toggle sidebar" aria-expanded="true"
+          aria-controls="sidebar">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect class="panel-fill" x="2.6" y="3.6" width="3" height="8.8" rx="0.8" />
+            <rect x="2" y="3" width="12" height="10" rx="1.5" />
+            <path d="M6.2 3v10" />
+          </svg>
+        </button>
 
-        <!-- Graph view: the branch's transcript on the left, the tree on the right -->
-        <section id="view-graph" class="view graph-view">
-          <aside id="node-panel" class="node-panel">
-            <div class="panel-head">
-              <span id="panel-title">New thread</span>
-              <button id="new-thread" class="secondary hidden" type="button"
-                title="Start a new, unconnected thread in this conversation">+ New thread</button>
-            </div>
-            <div id="panel-transcript" class="panel-transcript"></div>
+        <!-- The chat: the path to the active node, read top to bottom, with the
+             graph it's a path through in the pane beside it. -->
+        <section id="page-chat" class="page chat-page">
+          <div id="chat-area" class="chat-area">
+            <header class="page-head chat-head">
+              <h2 id="chat-title" class="page-title">New conversation</h2>
+              <button id="pane-open" class="head-button" type="button"
+                title="Show the graph" aria-label="Show the graph" aria-controls="side-pane">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="3" width="12" height="10" rx="1.5" />
+                  <path d="M9.8 3v10" />
+                  <rect class="panel-fill" x="10.4" y="3.6" width="3" height="8.8" rx="0.8" />
+                </svg>
+              </button>
+            </header>
+            <div id="panel-transcript" class="chat-scroll"></div>
             <form id="node-form" class="composer">
-              <textarea id="node-prompt" rows="3" placeholder="Ask the next question…"></textarea>
+              <textarea id="node-prompt" rows="3" placeholder="Ask the next question…"
+                aria-label="Your question"></textarea>
               <div class="panel-actions">
-                <button id="web-toggle" class="toggle" type="button" title="Search the web and use the results in the answer (works with any model)">🌐 Web</button>
+                <span class="panel-actions-left">
+                  <button id="web-toggle" class="toggle" type="button" title="Search the web and use the results in the answer (works with any model)">🌐 Web</button>
+                  <!-- The model is picked per question. #41 replaces this with
+                       a picker that says where the prompt will go. -->
+                  <label class="composer-model">
+                    <span class="sr-only">Model</span>
+                    <select id="model-select"></select>
+                  </label>
+                </span>
                 <span class="panel-actions-right">
                   <button id="node-delete" class="danger hidden" type="button">Delete node</button>
                   <button id="node-send" class="primary" type="submit">Ask</button>
                 </span>
               </div>
             </form>
-          </aside>
+          </div>
 
-          <div id="panel-resizer" class="panel-resizer" title="Drag to resize the panel"></div>
+          <div id="pane-resizer" class="pane-resizer" role="separator" tabindex="0"
+            aria-orientation="vertical" aria-controls="side-pane"
+            aria-label="Resize the graph pane" title="Drag to resize the graph pane"></div>
 
-          <div id="graph-viewport">
-            <div id="graph-world">
-              <svg id="graph-edges" xmlns="http://www.w3.org/2000/svg"></svg>
-              <!-- .gnode cards are appended here by js/graph.js -->
+          <aside id="side-pane" class="side-pane" aria-label="Graph">
+            <header class="page-head pane-head">
+              <div class="segmented" role="group" aria-label="Show in the pane">
+                <button type="button" class="segment" aria-pressed="true">Graph</button>
+                <button type="button" class="segment" aria-pressed="false" disabled
+                  title="Artifacts are coming in v0.3">Artifact</button>
+              </div>
+              <span class="pane-tools">
+                <button id="new-thread" class="secondary hidden" type="button"
+                  title="Start a new, unconnected thread in this conversation">+ New thread</button>
+                <button id="pane-expand" class="head-button" type="button"
+                  title="Expand the graph" aria-label="Expand the graph" aria-pressed="false">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path class="icon-expand" d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
+                    <path class="icon-collapse" d="M13 7H9V3M3 9h4v4M9 7l4.5-4.5M7 9l-4.5 4.5" />
+                  </svg>
+                </button>
+                <button id="pane-close" class="head-button" type="button"
+                  title="Hide the graph" aria-label="Hide the graph">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                    stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 4l8 8M12 4l-8 8" />
+                  </svg>
+                </button>
+              </span>
+            </header>
+            <div id="graph-viewport">
+              <div id="graph-world">
+                <svg id="graph-edges" xmlns="http://www.w3.org/2000/svg"></svg>
+                <!-- .gnode cards are appended here by js/graph.js -->
+              </div>
+              <div id="graph-hint" class="graph-hint hidden">
+                Drag to pan · scroll to zoom · click a node to open it
+              </div>
             </div>
-            <div id="graph-hint" class="graph-hint hidden">
-              Drag to pan · scroll to zoom · click a node to open it
+          </aside>
+        </section>
+
+        <!-- Models: what's installed, downloading more, and the library. -->
+        <section id="page-models" class="page content-page hidden" aria-labelledby="models-title">
+          <header class="page-head">
+            <h2 id="models-title" class="page-title" tabindex="-1">Models</h2>
+            <button id="refresh-models" class="secondary" type="button">Refresh</button>
+          </header>
+          <div class="page-body models-panel">
+            <div class="models-section">
+              <h3>Installed models</h3>
+              <div id="installed-models" class="installed-list"></div>
+            </div>
+
+            <div class="models-section">
+              <h3>Download a model</h3>
+              <form id="pull-form" class="pull-form">
+                <input id="pull-name" type="text" placeholder="Exact name, e.g. llama3.2:3b"
+                  aria-label="Model name" />
+                <button class="primary" type="submit">Download</button>
+              </form>
+              <div id="pull-progress" class="pull-progress hidden">
+                <div id="pull-label" class="pull-label"></div>
+                <progress id="pull-bar" max="100"></progress>
+              </div>
+            </div>
+
+            <div class="models-section">
+              <div class="library-header">
+                <h3>Model library</h3>
+                <span id="catalog-source" class="catalog-source"></span>
+              </div>
+              <input id="catalog-search" type="text" placeholder="Search models…"
+                aria-label="Search the model library" />
+              <div id="catalog" class="catalog-grid"></div>
             </div>
           </div>
         </section>
 
-        <!-- Models view -->
-        <section id="view-models" class="view models-panel hidden">
-          <div class="models-section">
-            <h2>Installed models</h2>
-            <div id="installed-models" class="installed-list"></div>
-          </div>
+        <!-- Settings. Everything here autosaves as it's edited, so there's no Save. -->
+        <section id="page-settings" class="page content-page hidden" aria-labelledby="settings-title">
+          <header class="page-head">
+            <h2 id="settings-title" class="page-title" tabindex="-1">Settings</h2>
+            <span class="settings-note">Changes save automatically.</span>
+          </header>
+          <div class="page-body settings-page">
+            <nav class="settings-nav" aria-label="Settings sections">
+              <button type="button" class="settings-tab" data-section="general">General</button>
+              <button type="button" class="settings-tab" data-section="appearance">Appearance</button>
+              <button type="button" class="settings-tab" data-section="providers">Providers</button>
+              <button type="button" class="settings-tab" data-section="storage">Storage</button>
+              <button type="button" class="settings-tab" data-section="about">About</button>
+            </nav>
 
-          <div class="models-section">
-            <h2>Download a model</h2>
-            <form id="pull-form" class="pull-form">
-              <input id="pull-name" type="text" placeholder="Exact name, e.g. llama3.2:3b" />
-              <button class="primary" type="submit">Download</button>
-            </form>
-            <div id="pull-progress" class="pull-progress hidden">
-              <div id="pull-label" class="pull-label"></div>
-              <progress id="pull-bar" max="100"></progress>
-            </div>
-          </div>
+            <div class="settings-sections">
+              <section class="settings-section" data-section="general" aria-labelledby="settings-general">
+                <h3 id="settings-general">General</h3>
+                <label class="field">
+                  <span>System prompt — applied to every model; blank uses the built-in default</span>
+                  <textarea id="system-prompt" rows="6" placeholder="You are a helpful, knowledgeable assistant. Give clear, thorough, well-structured answers…"></textarea>
+                </label>
+              </section>
 
-          <div class="models-section">
-            <div class="library-header">
-              <h2>Model library</h2>
-              <span id="catalog-source" class="catalog-source"></span>
+              <section class="settings-section" data-section="appearance" aria-labelledby="settings-appearance" hidden>
+                <h3 id="settings-appearance">Appearance</h3>
+                <div class="settings-row">
+                  <span class="settings-label">Theme</span>
+                  <div class="theme-toggle" role="group" aria-label="Colour theme">
+                    <button type="button" class="theme-option" data-theme-choice="system"
+                      title="Match system theme" aria-label="Match system theme">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="3" width="12" height="9" rx="1.5" />
+                        <path d="M6 14h4" />
+                      </svg>
+                    </button>
+                    <button type="button" class="theme-option" data-theme-choice="light"
+                      title="Light theme" aria-label="Light theme">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="8" cy="8" r="3" />
+                        <path d="M8 1v1.7M8 13.3V15M1 8h1.7M13.3 8H15M3.05 3.05l1.2 1.2M11.75 11.75l1.2 1.2M12.95 3.05l-1.2 1.2M4.25 11.75l-1.2 1.2" />
+                      </svg>
+                    </button>
+                    <button type="button" class="theme-option" data-theme-choice="dark"
+                      title="Dark theme" aria-label="Dark theme">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M13.4 9.6A5.7 5.7 0 0 1 6.4 2.6a5.7 5.7 0 1 0 7 7z" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <label class="field">
+                  <span>Text size</span>
+                  <select id="font-size">
+                    <option value="0.9">Small</option>
+                    <option value="1">Default</option>
+                    <option value="1.15">Large</option>
+                    <option value="1.3">Extra large</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Answer font</span>
+                  <select id="answer-font">
+                    <option value="serif">Serif</option>
+                    <option value="sans">Sans</option>
+                  </select>
+                </label>
+              </section>
+
+              <section class="settings-section" data-section="providers" aria-labelledby="settings-providers" hidden>
+                <h3 id="settings-providers">Providers</h3>
+                <div class="settings-group">
+                  <h4>Ollama</h4>
+                  <label class="field">
+                    <span>Base URL</span>
+                    <input id="base-url" type="text" value="http://127.0.0.1:11434" />
+                  </label>
+                  <label class="field">
+                    <span>Model library catalog URL (optional)</span>
+                    <input id="catalog-url" type="text" placeholder="https://.../catalog.json" />
+                  </label>
+                </div>
+                <div class="settings-group">
+                  <h4>Cloud API keys</h4>
+                  <label class="field">
+                    <span>Anthropic (Claude)</span>
+                    <input id="anthropic-key" type="password" placeholder="sk-ant-…" autocomplete="off" />
+                  </label>
+                  <label class="field">
+                    <span>OpenAI</span>
+                    <input id="openai-key" type="password" placeholder="sk-…" autocomplete="off" />
+                  </label>
+                  <label class="field">
+                    <span>OpenAI base URL (optional)</span>
+                    <input id="openai-base" type="text" placeholder="https://api.openai.com/v1" />
+                  </label>
+                  <label class="field">
+                    <span>Google Gemini</span>
+                    <input id="google-key" type="password" placeholder="AIza…" autocomplete="off" />
+                  </label>
+                  <p class="settings-hint">Keys are saved locally and sent only to the provider.</p>
+                </div>
+              </section>
+
+              <section class="settings-section" data-section="storage" aria-labelledby="settings-storage" hidden>
+                <h3 id="settings-storage">Storage</h3>
+                <label class="field">
+                  <span>Your conversations and settings are saved in</span>
+                  <input id="storage-path" type="text" readonly />
+                </label>
+                <div class="button-row-left">
+                  <button id="change-storage" class="secondary" type="button">Change folder…</button>
+                </div>
+                <div id="change-storage-error" class="modal-error" role="alert"></div>
+                <p class="settings-hint">Plain files you can back up or sync yourself. The new
+                  folder is used from now on; what's in the old one stays where it is.</p>
+              </section>
+
+              <section class="settings-section" data-section="about" aria-labelledby="settings-about" hidden>
+                <h3 id="settings-about">About</h3>
+                <div class="about">
+                  <img class="about-mark" src="logo.png" alt="" width="48" height="48" />
+                  <div>
+                    <div class="about-name">OpenYoke <span id="app-version" class="about-version"></span></div>
+                    <p class="settings-hint">A local-first app for talking to open models and
+                      the frontier APIs you bring a key for, with every conversation a
+                      graph of branches you can see. No telemetry: nothing leaves this
+                      computer except what you send to the providers you set up.</p>
+                  </div>
+                </div>
+              </section>
             </div>
-            <input id="catalog-search" type="text" placeholder="Search models…" />
-            <div id="catalog" class="catalog-grid"></div>
           </div>
         </section>
       </section>
     </main>
-
-    <!-- Settings. Everything here autosaves as it's edited, so there's no Save. -->
-    <div id="settings-modal" class="modal-overlay hidden">
-      <div class="modal modal-settings" role="dialog" aria-modal="true"
-        aria-labelledby="settings-title" tabindex="-1">
-        <div class="settings-head">
-          <h2 id="settings-title">Settings</h2>
-          <button id="settings-close" class="icon-button" type="button"
-            aria-label="Close settings">✕</button>
-        </div>
-
-        <div class="settings-body">
-          <section class="settings-group">
-            <h3>Appearance</h3>
-            <div class="settings-row">
-              <span class="settings-label">Theme</span>
-              <div class="theme-toggle" role="group" aria-label="Colour theme">
-                <button type="button" class="theme-option" data-theme-choice="system"
-                  title="Match system theme" aria-label="Match system theme">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="3" width="12" height="9" rx="1.5" />
-                    <path d="M6 14h4" />
-                  </svg>
-                </button>
-                <button type="button" class="theme-option" data-theme-choice="light"
-                  title="Light theme" aria-label="Light theme">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="8" cy="8" r="3" />
-                    <path d="M8 1v1.7M8 13.3V15M1 8h1.7M13.3 8H15M3.05 3.05l1.2 1.2M11.75 11.75l1.2 1.2M12.95 3.05l-1.2 1.2M4.25 11.75l-1.2 1.2" />
-                  </svg>
-                </button>
-                <button type="button" class="theme-option" data-theme-choice="dark"
-                  title="Dark theme" aria-label="Dark theme">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M13.4 9.6A5.7 5.7 0 0 1 6.4 2.6a5.7 5.7 0 1 0 7 7z" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <label class="field">
-              <span>Text size</span>
-              <select id="font-size">
-                <option value="0.9">Small</option>
-                <option value="1">Default</option>
-                <option value="1.15">Large</option>
-                <option value="1.3">Extra large</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Answer font</span>
-              <select id="answer-font">
-                <option value="serif">Serif</option>
-                <option value="sans">Sans</option>
-              </select>
-            </label>
-          </section>
-
-          <section class="settings-group">
-            <h3>Models</h3>
-            <label class="field">
-              <span>Ollama base URL</span>
-              <input id="base-url" type="text" value="http://127.0.0.1:11434" />
-            </label>
-            <label class="field">
-              <span>Catalog URL (optional)</span>
-              <input id="catalog-url" type="text" placeholder="https://.../catalog.json" />
-            </label>
-            <button id="refresh-models" class="secondary" type="button">Refresh models</button>
-          </section>
-
-          <section class="settings-group">
-            <h3>Cloud API keys</h3>
-            <label class="field">
-              <span>Anthropic (Claude)</span>
-              <input id="anthropic-key" type="password" placeholder="sk-ant-…" autocomplete="off" />
-            </label>
-            <label class="field">
-              <span>OpenAI</span>
-              <input id="openai-key" type="password" placeholder="sk-…" autocomplete="off" />
-            </label>
-            <label class="field">
-              <span>OpenAI base URL (optional)</span>
-              <input id="openai-base" type="text" placeholder="https://api.openai.com/v1" />
-            </label>
-            <label class="field">
-              <span>Google Gemini</span>
-              <input id="google-key" type="password" placeholder="AIza…" autocomplete="off" />
-            </label>
-            <p class="cloud-hint">Keys are saved locally and sent only to the provider.</p>
-          </section>
-
-          <section class="settings-group">
-            <h3>System prompt</h3>
-            <label class="field">
-              <span>Applied to every model — blank uses the built-in default</span>
-              <textarea id="system-prompt" rows="5" placeholder="You are a helpful, knowledgeable assistant. Give clear, thorough, well-structured answers…"></textarea>
-            </label>
-          </section>
-
-          <section class="settings-group">
-            <h3>Storage</h3>
-            <label class="field">
-              <span>Storage folder</span>
-              <input id="storage-path" type="text" readonly />
-            </label>
-            <button id="change-storage" class="secondary" type="button">Change storage folder…</button>
-          </section>
-        </div>
-
-        <div class="modal-actions settings-actions">
-          <span class="settings-note">Changes save automatically.</span>
-          <button id="settings-done" class="primary" type="button">Done</button>
-        </div>
-      </div>
-    </div>
 
     <!-- Required storage-location gate. Shown until a valid folder is chosen. -->
     <div id="storage-modal" class="modal-overlay hidden">
@@ -258,9 +369,13 @@
         <h2>Choose where to save your data</h2>
         <p>
           OpenYoke stores your conversations and settings in a folder you choose,
-          so they survive restarts. Enter an absolute folder path to continue.
+          so they survive restarts. Choose a folder, or type its full path.
         </p>
-        <input id="storage-input" type="text" placeholder="/Users/you/OpenYoke" />
+        <div class="storage-pick">
+          <input id="storage-input" type="text" placeholder="/Users/you/OpenYoke"
+            aria-label="Storage folder" />
+          <button id="storage-browse" class="secondary" type="button">Choose…</button>
+        </div>
         <div id="storage-error" class="modal-error"></div>
         <div class="modal-actions">
           <button id="storage-save" class="primary">Save &amp; continue</button>
