@@ -93,7 +93,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 **Outcome:** OpenYoke looks and feels like a polished chat app, with the graph one glance away.
 *Principle 3 — the graph is the product.* · `area: ui` · [#37](https://github.com/saicv8/OpenYoke/issues/37)
 
-- 📋 New design tokens: warm neutrals (light and dark), jade accent, spacing and radius scales; bundled open-licensed fonts (serif for answers, sans for UI).
+- ✅ New design tokens: warm neutrals (light and dark), jade accent, spacing and radius scales; bundled open-licensed fonts (serif for answers, sans for UI).
 - 📋 Layout: sidebar · centred chat column · right pane with `Graph | Artifact`; the graph is open by default and can expand to fill the window.
 - 📋 Composer card: Enter to send, Shift+Enter for a newline, Send ↔ Stop, attach / web / think / tools controls.
 - 📋 Model picker in the composer: grouped by provider, searchable, capability icons, **Local** vs **Cloud · Provider** shown before you send; remembered per conversation.
