@@ -1013,23 +1013,30 @@ button.danger-solid:hover {
   background: var(--model-color, var(--text-faint));
 }
 
-/* Per-turn model caption in the transcript. */
+/* Per-turn line under an answer: ‹ n/m ›, the model caption, then the
+   actions. */
 .msg-model {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 24px;
+  gap: var(--space-2);
+  min-height: 28px;
   margin: 2px 0 10px;
   font-size: var(--fs-xs);
   color: var(--text-faint);
 }
-
-/* Retry and "Retry with…", at the end of the model line. Always shown on the
-   turn you're on; on the others, while the pointer or keyboard is on them. */
-.msg-actions {
+.msg-caption {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+/* The actions at the end of the line. Always shown on the turn you're on; on
+   the others, while the pointer or keyboard is on them. */
+.msg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   margin-left: auto;
   opacity: 0;
   transition: opacity 0.12s ease;
@@ -1039,18 +1046,147 @@ button.danger-solid:hover {
 .msg-actions:focus-within {
   opacity: 1;
 }
-.msg-actions button,
-.msg-actions select {
-  width: auto;
-  padding: 1px 8px;
-  font-size: var(--fs-xs);
-}
-.msg-actions select {
-  max-width: 160px;
-}
 .msg-actions :disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+/* Small icon buttons on messages. */
+.msg-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+.msg-icon:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.msg-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.msg-copy.copied {
+  color: var(--accent);
+}
+
+/* Retry ▾: Retry, and a native "Retry with…" menu laid invisibly over the ▾,
+   so the menu and its keys are the system's own. */
+.msg-retry-split {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+}
+.msg-retry-split:hover {
+  background: var(--hover);
+}
+.msg-retry-split .msg-retry:hover {
+  background: var(--hover-strong);
+}
+.msg-retry-more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+.msg-retry-more.alone {
+  padding: 0 6px 0 8px;
+  font-size: var(--fs-xs);
+}
+.msg-retry-more:hover {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+.msg-retry-more svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+.msg-retry-more select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  cursor: pointer;
+}
+.msg-retry-more:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.msg-retry-more:has(select:disabled) {
+  opacity: 0.5;
+}
+
+/* ‹ 2/3 ›: the other versions of a turn. Always shown: it's where you are. */
+.msg-siblings {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  color: var(--text-muted);
+}
+.msg-siblings .msg-icon {
+  width: 22px;
+}
+.msg-siblings-count {
+  min-width: 2.6em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The web sources an answer used, as numbered chips. */
+.msg-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 2px 9px 2px 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-decoration: none;
+}
+a.source-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.source-n {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+.source-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Marks an answer that didn't finish: cut off, stopped, interrupted or
@@ -1183,16 +1319,19 @@ button.danger-solid:hover {
   max-width: none;
   min-width: 0;
 }
-.msg-edit-open {
+/* Copy and Edit beside a question: shown on the turn you're on, and on
+   others while the pointer or keyboard is there. */
+.msg-question-actions {
   flex-shrink: 0;
-  padding: 1px 8px;
-  font-size: var(--fs-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.turn-question.current .msg-edit-open,
-.turn-question:hover .msg-edit-open,
-.msg-edit-open:focus-visible {
+.turn-question.current .msg-question-actions,
+.turn-question:hover .msg-question-actions,
+.msg-question-actions:focus-within {
   opacity: 1;
 }
 .msg-edit-open:disabled {

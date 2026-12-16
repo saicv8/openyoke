@@ -1,9 +1,10 @@
-// Turn numbers and children, which the composer's "New branch from turn N"
-// chip is worked out from.
+// Walking the tree: turn numbers and children (the composer's "New branch
+// from turn N" chip), and siblings and their latest branches (the ‹ n/m ›
+// switcher).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { childrenOf, turnNumber } from '../../static/js/tree.js';
+import { childrenOf, descendLatest, siblingsOf, turnNumber } from '../../static/js/tree.js';
 
 /// 1 ─┬─ 2 ── 4
 ///    └─ 3
@@ -54,4 +55,71 @@ test('the children of the virtual root are the thread roots', () => {
   // A root saved without a parentId at all counts too.
   nodes.set(6, { id: 6 });
   assert.deepEqual(childrenOf(nodes, null).map((n) => n.id), [1, 5, 6]);
+});
+
+/// 1 ─┬─ 2 (t=30) ─┬─ 5 (t=50)
+///    │            └─ 6 (t=60) ── 7 (t=70)
+///    ├─ 3 (t=10)
+///    └─ 4 (t=20)
+/// 8 (t=5, a second thread)
+function branches() {
+  return new Map(
+    [
+      { id: 1, parentId: null, createdAt: 1 },
+      { id: 2, parentId: 1, createdAt: 30 },
+      { id: 3, parentId: 1, createdAt: 10 },
+      { id: 4, parentId: 1, createdAt: 20 },
+      { id: 5, parentId: 2, createdAt: 50 },
+      { id: 6, parentId: 2, createdAt: 60 },
+      { id: 7, parentId: 6, createdAt: 70 },
+      { id: 8, parentId: null, createdAt: 5 },
+    ].map((node) => [node.id, node])
+  );
+}
+
+const ids = (list) => list.map((node) => node.id);
+
+test('siblings are ordered by when they were asked, not by id', () => {
+  assert.deepEqual(ids(siblingsOf(branches(), 2)), [3, 4, 2]);
+  assert.deepEqual(ids(siblingsOf(branches(), 3)), [3, 4, 2]);
+});
+
+test('thread roots are siblings of each other', () => {
+  assert.deepEqual(ids(siblingsOf(branches(), 1)), [1, 8]);
+});
+
+test('an only child is its own one sibling, and a missing node has none', () => {
+  assert.deepEqual(ids(siblingsOf(branches(), 7)), [7]);
+  assert.deepEqual(siblingsOf(branches(), 99), []);
+});
+
+test('nodes saved without a time are ordered by id, before timed ones', () => {
+  const nodes = new Map(
+    [
+      { id: 1, parentId: null },
+      { id: 4, parentId: 1, createdAt: 9 },
+      { id: 3, parentId: 1 },
+      { id: 2, parentId: 1 },
+    ].map((node) => [node.id, node])
+  );
+  assert.deepEqual(ids(siblingsOf(nodes, 4)), [2, 3, 4]);
+});
+
+test('descending follows the latest follow-up down to the end', () => {
+  const nodes = branches();
+  assert.equal(descendLatest(nodes, 2), 7);
+  assert.equal(descendLatest(nodes, 1), 7);
+});
+
+test('descending from a node with nothing under it stays there', () => {
+  assert.equal(descendLatest(branches(), 3), 3);
+  assert.equal(descendLatest(branches(), 8), 8);
+});
+
+test('descending stops at a loop in the parent links', () => {
+  const nodes = new Map([
+    [1, { id: 1, parentId: 2, createdAt: 1 }],
+    [2, { id: 2, parentId: 1, createdAt: 2 }],
+  ]);
+  assert.equal(descendLatest(nodes, 1), 2);
 });

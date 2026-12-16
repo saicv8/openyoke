@@ -23,3 +23,33 @@ export function turnNumber(nodes, id) {
 export function childrenOf(nodes, id) {
   return [...nodes.values()].filter((node) => (node.parentId ?? null) === id);
 }
+
+/// Oldest first, by when each was asked. Nodes saved before that was
+/// recorded have no createdAt; their ids still say which came first.
+function byAsked(a, b) {
+  return (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id;
+}
+
+/// `id` and the nodes beside it (its parent's children, or the thread roots
+/// for a root), oldest first. Empty if `id` isn't there.
+export function siblingsOf(nodes, id) {
+  const node = nodes.get(id);
+  if (!node) return [];
+  return childrenOf(nodes, node.parentId ?? null).sort(byAsked);
+}
+
+/// From `id`, follow the most recently asked follow-up down to the end: where
+/// that branch's latest line of thought finishes. `id` itself when nothing was
+/// asked under it.
+export function descendLatest(nodes, id) {
+  const seen = new Set([id]);
+  let current = id;
+  for (;;) {
+    const followUps = childrenOf(nodes, current).sort(byAsked);
+    if (!followUps.length) return current;
+    const next = followUps[followUps.length - 1].id;
+    if (seen.has(next)) return current; // a loop in a corrupt file
+    seen.add(next);
+    current = next;
+  }
+}
