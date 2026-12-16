@@ -208,11 +208,18 @@ impl<'a> Runner<'a> {
             self.registry.is_running(conversation_id, id)
         });
 
+        let model_before = conversation.meta.model.clone();
         let node = match (job.retry_of, job.sibling_of) {
             (Some(id), _) => ask_again(&mut conversation, id, job, now)?,
             (None, Some(id)) => ask_beside(&mut conversation, id, job, now)?,
             (None, None) => ask(&mut conversation, job, now)?,
         };
+        // The conversation's model is the one its composer asks with. A
+        // retry may use another model for that one answer, and leaves the
+        // conversation's model as it was.
+        if job.retry_of.is_some() || (job.sibling_of.is_some() && job.question.trim().is_empty()) {
+            conversation.meta.model = model_before;
+        }
         let path: Vec<Node> = tree::ancestor_path(&conversation.nodes, node.parent_id)
             .into_iter()
             .cloned()
@@ -1162,7 +1169,8 @@ mod tests {
         assert_eq!(world.conversation().nodes.len(), 1);
         assert_eq!(
             world.conversation().meta.model.as_deref(),
-            Some("anthropic:c")
+            Some("ollama:m"),
+            "the conversation keeps the model its composer asked with"
         );
     }
 
@@ -1232,6 +1240,7 @@ mod tests {
             parent_id: Some(2),
             question: "and then?".into(),
             answer: "a".into(),
+            model: "ollama:m".into(),
             ..Default::default()
         });
         let again = Job {
@@ -1282,6 +1291,11 @@ mod tests {
             "and so does what was asked under it"
         );
         assert_eq!(world.conversation().meta.active_leaf, Some(4));
+        assert_eq!(
+            world.conversation().meta.model.as_deref(),
+            Some("ollama:m"),
+            "retrying with another model leaves the conversation's model"
+        );
     }
 
     #[test]
@@ -1312,6 +1326,7 @@ mod tests {
         let edited = Job {
             sibling_of: Some(2),
             parent_id: None,
+            model: "anthropic:c".into(),
             ..job("What is Rust, in one sentence?")
         };
         let node = world
@@ -1322,6 +1337,11 @@ mod tests {
         assert_eq!(node.question, "What is Rust, in one sentence?");
         assert_eq!(world.node(2), original, "the original is untouched");
         assert_eq!(world.node(3).parent_id, Some(2), "and so is its branch");
+        assert_eq!(
+            world.conversation().meta.model.as_deref(),
+            Some("anthropic:c"),
+            "an edit is asked from the composer, so its model becomes the conversation's"
+        );
     }
 
     #[test]

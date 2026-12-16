@@ -1,6 +1,6 @@
 // The Settings page and the settings it edits. Every field autosaves.
 import { getVersion, invoke } from './api.js';
-import { modelSelect, statusDiv } from './dom.js';
+import { statusDiv } from './dom.js';
 import { fetchModels, renderCatalog } from './models.js';
 import { onPage } from './pages.js';
 import { state } from './state.js';
@@ -63,7 +63,6 @@ export async function loadSettings() {
     googleKeyInput.value = settings.google_key || '';
     systemPromptInput.value = settings.system_prompt || '';
     state.savedDefaultModel = settings.default_model || '';
-    modelSelect.value = state.savedDefaultModel; // re-applied by fetchModels once options exist
   } catch (error) {
     statusDiv.textContent = `Could not load settings: ${error}`;
   }
@@ -118,20 +117,6 @@ function flushAutosave() {
   autosaveFollowUp = {};
   return persistSettings(options);
 }
-
-// Persist the model as soon as it's picked. Relying on "Save settings" meant a
-// switched model was lost on quit, since nothing else writes default_model.
-// The patch names only the model, so picking one can't commit a half-typed
-// API key sitting in another input.
-modelSelect.addEventListener('change', async () => {
-  state.savedDefaultModel = modelSelect.value;
-  try {
-    await invoke('patch_settings', { patch: { default_model: modelSelect.value } });
-    statusDiv.textContent = 'Settings saved.';
-  } catch (error) {
-    statusDiv.textContent = `Could not save model choice: ${error}`;
-  }
-});
 
 // Every text setting autosaves. The flags say which caches a field invalidates:
 // provider credentials and the Ollama URL change the model list, the catalog

@@ -72,6 +72,8 @@ for (const [name, palette] of themes) {
           ['code-text', 'code-bg'],
           ['on-accent', 'accent'],
           ['on-danger', 'danger'],
+          // The model picker's "Local" badge.
+          ['ok', 'ok-soft'],
         ],
         4.5,
       );

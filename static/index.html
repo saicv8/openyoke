@@ -147,12 +147,28 @@
                   </button>
                 </span>
                 <span class="composer-send">
-                  <!-- The model is picked per question. #41 replaces this with
-                       a picker that says where the prompt will go. -->
-                  <label class="composer-model">
-                    <span class="sr-only">Model</span>
-                    <select id="model-select"></select>
-                  </label>
+                  <!-- The model picker (js/picker.js). Closed, it says where the
+                       question will go: Local, or Cloud and the provider. -->
+                  <div id="model-picker" class="model-picker">
+                    <button id="model-button" class="model-button" type="button"
+                      aria-haspopup="dialog" aria-expanded="false" aria-controls="model-popover">
+                      <span id="model-where" class="model-where" hidden></span>
+                      <span id="model-name" class="model-name">No models</span>
+                      <svg class="model-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                        stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4.5 10 8 6.5l3.5 3.5" />
+                      </svg>
+                    </button>
+                    <div id="model-popover" class="model-popover hidden" role="dialog"
+                      aria-label="Choose a model">
+                      <input id="model-search" class="model-search" type="text" role="combobox"
+                        aria-expanded="true" aria-controls="model-list" aria-autocomplete="list"
+                        aria-label="Search models" placeholder="Search models…"
+                        autocomplete="off" spellcheck="false" />
+                      <div id="model-list" class="model-list" role="listbox" aria-label="Models"></div>
+                      <button id="model-manage" class="model-manage" type="button">Manage models…</button>
+                    </div>
+                  </div>
                   <button id="node-send" class="send-button" type="submit" disabled
                     title="Send (Enter)" aria-label="Send (Enter)">
                     <svg class="icon-send" viewBox="0 0 16 16" fill="none" stroke="currentColor"

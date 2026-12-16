@@ -19,6 +19,12 @@ describe('formatTokens', () => {
     assert.equal(formatTokens(1500000), '1.5M');
   });
 
+  it('reads a round decimal count in decimal units, even when it is whole 1024s', () => {
+    // 128,000 = 125 × 1024, and OpenAI quotes it as 128K.
+    assert.equal(formatTokens(128000), '128K');
+    assert.equal(formatTokens(1024000), '1M');
+  });
+
   it('leaves small counts as they are', () => {
     assert.equal(formatTokens(512), '512');
   });

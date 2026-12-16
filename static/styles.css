@@ -1360,19 +1360,194 @@ button.danger-solid:hover {
   color: var(--accent);
 }
 
-/* The model picker sits in the composer until #41 gives it a popover. */
-.composer-model select {
-  width: auto;
-  max-width: 220px;
-  padding: 4px 6px;
-  border-color: transparent;
+/* --- Model picker ------------------------------------------------------------ */
+
+.model-picker {
+  position: relative;
+  min-width: 0;
+}
+
+/* Closed: where the question goes, then the model, then a chevron. */
+.model-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 300px;
+  height: 30px;
+  padding: 0 6px 0 4px;
+  border: none;
   background: transparent;
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
-.composer-model select:hover {
+.model-button:hover,
+.model-button[aria-expanded='true'] {
   background: var(--hover);
   color: var(--text);
+}
+.model-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-chevron {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+}
+
+/* "Local" in green; "Cloud · Provider" in a neutral pill. */
+.model-where {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.model-where[data-where='local'] {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.model-where[data-where='cloud'] {
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+/* Open: a popover above the composer, right-aligned with the picker. */
+.model-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 80vw);
+  max-height: min(440px, 60vh);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+
+.model-search {
+  flex-shrink: 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: var(--space-3);
+  background: transparent;
+  font-size: var(--fs-base);
+}
+.model-search:focus {
+  box-shadow: none;
+}
+
+.model-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+}
+
+.model-group + .model-group {
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+}
+
+.model-group-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-3) 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+}
+.model-group-label .model-where {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.model-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--space-1);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+.model-option.active {
+  background: var(--hover-strong);
+}
+.model-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-caps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.model-cap svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.model-context {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.model-check {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  visibility: hidden;
+}
+.model-check svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.model-option[aria-selected='true'] .model-check {
+  visibility: visible;
+}
+
+.model-empty {
+  padding: var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+}
+
+.model-manage {
+  flex-shrink: 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  color: var(--accent);
+  text-align: left;
+  font-size: var(--fs-base);
+}
+.model-manage:hover {
+  background: var(--hover);
 }
 
 /* Send, which is Stop while an answer is written. */

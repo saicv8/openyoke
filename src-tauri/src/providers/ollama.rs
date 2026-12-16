@@ -34,7 +34,9 @@ impl Provider for Ollama {
     }
 
     fn label(&self) -> &'static str {
-        "Ollama (local)"
+        // Not "(local)": an Ollama on another machine isn't, and the picker
+        // says which it is from `local()`.
+        "Ollama"
     }
 
     /// Ollama usually runs here, but it can be pointed at another machine.
