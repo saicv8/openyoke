@@ -1,5 +1,6 @@
 // The chat: the path from the root to the active node, read top to bottom.
 import { invoke } from './api.js';
+import { renderComposer } from './composer.js';
 import { modelSelect, newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import { cardById } from './graph.js';
 import { renderMarkdown } from './markdown.js';
@@ -206,6 +207,7 @@ function scrollToTurn(questionEl) {
 export function renderPanel(scroll = 'question') {
   const priorScroll = transcript.scrollTop;
   transcript.innerHTML = '';
+  renderComposer();
   nodeDelete.classList.toggle('hidden', state.activeLeaf == null);
   // The button only makes sense when a node is selected — it's the way OUT of a
   // thread into a fresh one. With nothing selected you're already composing a

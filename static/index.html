@@ -122,22 +122,47 @@
               </button>
             </header>
             <div id="panel-transcript" class="chat-scroll"></div>
+            <!-- The composer card. Enter sends, Shift+Enter is a new line
+                 (js/composer.js); Send becomes Stop while an answer is written. -->
             <form id="node-form" class="composer">
-              <textarea id="node-prompt" rows="3" placeholder="Ask the next question…"
+              <div id="branch-chip" class="branch-chip hidden" role="note"></div>
+              <textarea id="node-prompt" rows="1" placeholder="Ask a question…"
                 aria-label="Your question"></textarea>
-              <div class="panel-actions">
-                <span class="panel-actions-left">
-                  <button id="web-toggle" class="toggle" type="button" title="Search the web and use the results in the answer (works with any model)">🌐 Web</button>
+              <div class="composer-bar">
+                <span class="composer-tools">
+                  <button id="attach" class="composer-icon" type="button" disabled
+                    title="Attachments are coming in v0.3" aria-label="Attach a file (coming in v0.3)">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13.2 7.6 8.1 12.7a3.3 3.3 0 0 1-4.7-4.7l5.4-5.4a2.2 2.2 0 0 1 3.1 3.1L6.6 11a1.1 1.1 0 0 1-1.6-1.6l4.8-4.8" />
+                    </svg>
+                  </button>
+                  <button id="web-toggle" class="composer-toggle" type="button" aria-pressed="false">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"
+                      aria-hidden="true">
+                      <circle cx="8" cy="8" r="5.8" />
+                      <path d="M2.2 8h11.6M8 2.2c1.7 1.6 2.5 3.6 2.5 5.8S9.7 12.2 8 13.8M8 2.2C6.3 3.8 5.5 5.8 5.5 8s.8 4.2 2.5 5.8" />
+                    </svg>
+                    Web
+                  </button>
+                </span>
+                <span class="composer-send">
                   <!-- The model is picked per question. #41 replaces this with
                        a picker that says where the prompt will go. -->
                   <label class="composer-model">
                     <span class="sr-only">Model</span>
                     <select id="model-select"></select>
                   </label>
-                </span>
-                <span class="panel-actions-right">
-                  <button id="node-delete" class="danger hidden" type="button">Delete node</button>
-                  <button id="node-send" class="primary" type="submit">Ask</button>
+                  <button id="node-send" class="send-button" type="submit" disabled
+                    title="Send (Enter)" aria-label="Send (Enter)">
+                    <svg class="icon-send" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2" />
+                    </svg>
+                    <svg class="icon-stop" viewBox="0 0 16 16" aria-hidden="true">
+                      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+                    </svg>
+                  </button>
                 </span>
               </div>
             </form>
@@ -155,6 +180,15 @@
                   title="Artifacts are coming in v0.3">Artifact</button>
               </div>
               <span class="pane-tools">
+                <!-- Acts on the active node: the one the chat shows the path to. -->
+                <button id="node-delete" class="head-button head-button-danger hidden" type="button"
+                  title="Delete this node and everything after it"
+                  aria-label="Delete this node and everything after it">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.5 4.2h11M6.2 4.2V2.8h3.6v1.4M4 4.2l.7 9h6.6l.7-9M6.7 6.8v4M9.3 6.8v4" />
+                  </svg>
+                </button>
                 <button id="new-thread" class="secondary hidden" type="button"
                   title="Start a new, unconnected thread in this conversation">+ New thread</button>
                 <button id="pane-expand" class="head-button" type="button"
