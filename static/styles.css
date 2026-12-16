@@ -1,14 +1,20 @@
 /* ==========================================================================
-   OpenYoke — Notion-inspired minimal UI
+   OpenYoke — warm, calm, graph-first
 
    Every colour is a token. The light palette lives in :root, the dark one in
    the [data-theme='dark'] block below; appearance.js resolves the user's
    choice (light / dark / follow-the-system) onto <html data-theme> before the
-   first paint, along with --font-scale and the sidebar state.
+   first paint, along with --font-scale, the answer font and the sidebar state.
 
    Text sizes are tokens too (--fs-*), all multiplied by --font-scale so the
-   "Text size" setting moves the whole UI at once. Nothing outside these blocks
-   should hard-code a colour or a font-size.
+   "Text size" setting moves the whole UI at once. Spacing, radii and fonts
+   come from the scales below. Nothing outside these blocks should hard-code a
+   colour or a font-size.
+
+   Contrast: text, muted and faint text, links and danger text are at least
+   4.5:1 on every background they sit on, and form-control borders at least
+   3:1, in both themes (WCAG AA). tests/js/contrast.test.js checks this, so
+   keep the colours below as hex.
    ========================================================================== */
 
 :root {
@@ -21,6 +27,32 @@
   --fs-lg: calc(15px * var(--font-scale));
   --fs-xl: calc(16px * var(--font-scale));
 
+  /* Fonts. Inter and Source Serif 4 are bundled (fonts/fonts.css); the
+     system fonts after them are fallbacks while they load. */
+  --font-ui: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-prose: 'Source Serif 4 Variable', Charter, Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Answers are serif unless the "Answer font" setting says sans. */
+  --font-answer: var(--font-prose);
+
+  /* Spacing and radius scales. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 40px;
+  --space-8: 48px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 999px;
+  --radius: var(--radius-sm);
+
+  /* Widths. */
+  --chat-max: 720px;
   --sidebar-w: 260px;
   /* Transcript/canvas split. The panel may take everything the canvas doesn't
      need, so on any normal window it goes well past half. Mirrored in js/transcript.js. */
@@ -28,79 +60,87 @@
   --graph-min: 320px;
   --resizer-w: 6px;
 
-  --bg: #ffffff;
-  --bg-canvas: #f7f7f5;
-  --bg-sidebar: #fbfbfa;
+  /* Warm neutrals. */
+  --bg: #faf9f6;
+  --bg-canvas: #f5f4ef;
+  --bg-sidebar: #f3f1ec;
   --surface: #ffffff;
-  --hover: rgba(55, 53, 47, 0.055);
-  --hover-strong: rgba(55, 53, 47, 0.09);
-  --border: #e9e9e7;
-  --border-strong: #dcdcda;
-  --text: #37352f;
-  --text-muted: #787774;
-  --text-faint: #9b9a97;
-  --accent: #14b8a6;
-  --accent-hover: #0f9d90;
-  --accent-soft: #e6f8f5;
+  --bubble: #efede6; /* the user's questions */
+  --hover: rgba(43, 42, 39, 0.055);
+  --hover-strong: rgba(43, 42, 39, 0.09);
+  --border: #e6e3db;
+  --border-strong: #d6d2c8;
+  --control-border: #8e8a80; /* text fields and selects: 3:1 against what's behind them */
+  --text: #2b2a27;
+  --text-muted: #6e6b63;
+  --text-faint: #716d65; /* as light as AA allows on the sidebar */
+  /* Jade. */
+  --accent: #0f766e;
+  --accent-hover: #0b5f58;
+  --accent-soft: #e1ebe6;
   --on-accent: #ffffff; /* text drawn on top of --accent */
-  --danger: #e03e3e;
-  --danger-soft: #fbeaea;
-  --danger-strong-hover: #c92f2f;
+  --danger: #c0392b;
+  --danger-soft: #f9e6e3;
+  --danger-strong-hover: #a93226;
   --on-danger: #ffffff;
-  --ok: #3a7d44;
-  --ok-soft: #f1f9f3;
-  --ok-border: #cdead5;
-  --scrollbar-thumb: rgba(55, 53, 47, 0.18);
-  --scrollbar-thumb-hover: rgba(55, 53, 47, 0.32);
-  --grid-dot: rgba(55, 53, 47, 0.11);
-  --edge: #cfcfcb;
-  --hint-bg: rgba(255, 255, 255, 0.85);
-  --code-bg: #f1f1ef;
-  --code-text: #c7254e;
-  --overlay: rgba(15, 15, 15, 0.4);
-  --radius: 6px;
-  --radius-sm: 4px;
-  --shadow-card: 0 1px 2px rgba(15, 15, 15, 0.06);
-  --shadow-pop: 0 8px 28px rgba(15, 15, 15, 0.12);
-  --shadow-drag: 0 4px 14px rgba(15, 15, 15, 0.14);
+  --ok: #2f6b3a;
+  --ok-soft: #eef6ef;
+  --ok-border: #c9e3cf;
+  --scrollbar-thumb: rgba(43, 42, 39, 0.18);
+  --scrollbar-thumb-hover: rgba(43, 42, 39, 0.32);
+  --grid-dot: rgba(43, 42, 39, 0.11);
+  --edge: #cfcbc1;
+  --hint-bg: rgba(250, 249, 246, 0.85);
+  --code-bg: #f0eee8;
+  --code-text: #b4234a;
+  --overlay: rgba(20, 19, 17, 0.4);
+  --shadow-card: 0 1px 2px rgba(20, 19, 17, 0.06);
+  --shadow-pop: 0 8px 28px rgba(20, 19, 17, 0.12);
+  --shadow-drag: 0 4px 14px rgba(20, 19, 17, 0.14);
 
   color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--fs-md);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
 
+:root[data-answer-font='sans'] {
+  --font-answer: var(--font-ui);
+}
+
 :root[data-theme='dark'] {
-  --bg: #191919;
-  --bg-canvas: #1c1c1b;
-  --bg-sidebar: #202020;
-  --surface: #242424;
+  --bg: #1f1e1c;
+  --bg-canvas: #1c1b19;
+  --bg-sidebar: #191816;
+  --surface: #2a2926;
+  --bubble: #33312d;
   --hover: rgba(255, 255, 255, 0.06);
   --hover-strong: rgba(255, 255, 255, 0.1);
-  --border: #333331;
-  --border-strong: #4a4a47;
-  --text: #e4e4e2;
-  --text-muted: #9d9d99;
-  --text-faint: #7d7d79;
-  /* A lighter teal: the light-mode accent is too dim against a dark surface. */
+  --border: #3a3833;
+  --border-strong: #4d4a44;
+  --control-border: #7a766d;
+  --text: #eceae5;
+  --text-muted: #b0aca3;
+  --text-faint: #9c978d;
+  /* A lighter jade: the light-mode accent is too dim against a dark surface. */
   --accent: #2dd4bf;
   --accent-hover: #5eead4;
-  --accent-soft: rgba(45, 212, 191, 0.16);
-  --on-accent: #10201d; /* dark text reads better on the lighter accent */
+  --accent-soft: #213833;
+  --on-accent: #0e201d; /* dark text reads better on the lighter accent */
   --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger-soft: #3a2422;
   --danger-strong-hover: #ef4444;
   --on-danger: #2a1010;
   --ok: #4ade80;
-  --ok-soft: rgba(74, 222, 128, 0.12);
-  --ok-border: rgba(74, 222, 128, 0.35);
+  --ok-soft: #1f3324;
+  --ok-border: #2f5a3a;
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
   --grid-dot: rgba(255, 255, 255, 0.09);
-  --edge: #3f3f3c;
-  --hint-bg: rgba(28, 28, 27, 0.85);
-  --code-bg: #2b2b2a;
+  --edge: #48453f;
+  --hint-bg: rgba(28, 27, 25, 0.85);
+  --code-bg: #2e2c29;
   --code-text: #ff9ba8;
   --overlay: rgba(0, 0, 0, 0.55);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -251,7 +291,7 @@ body {
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--bg-canvas);
 }
 
@@ -263,7 +303,7 @@ body {
   height: 21px;
   padding: 0;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-faint);
   transition: background 0.12s ease, color 0.12s ease;
@@ -312,7 +352,7 @@ select,
 textarea {
   width: 100%;
   font-size: var(--fs-base);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
   background: var(--surface);
@@ -736,7 +776,7 @@ button.danger-solid:hover {
   max-width: 100%;
   margin-top: 7px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--hover);
   font-size: var(--fs-xs);
   color: var(--text-muted);
@@ -920,9 +960,9 @@ button.danger-solid:hover {
 .message.user {
   align-self: flex-end;
   max-width: 88%;
-  background: var(--accent-soft);
+  background: var(--bubble);
   padding: 7px 11px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 /* The question belonging to the selected card — the panel scrolls here on
@@ -969,7 +1009,7 @@ button.danger-solid:hover {
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--accent);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--accent-soft);
 }
 .msg-edit-box {
@@ -987,8 +1027,13 @@ button.danger-solid:hover {
   color: var(--text-faint);
 }
 
+/* Answers read as prose: serif by default (the "Answer font" setting can
+   make them sans), a touch larger than the interface. */
 .message.assistant {
   align-self: stretch;
+  font-family: var(--font-answer);
+  font-size: var(--fs-lg);
+  line-height: 1.65;
 }
 
 /* Composer */
@@ -1066,7 +1111,7 @@ button.danger-solid:hover {
   color: var(--code-text);
   border-radius: 3px;
   padding: 1px 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-code);
 }
 .message pre {
@@ -1289,7 +1334,7 @@ progress::-webkit-progress-value {
   color: var(--accent);
   background: var(--accent-soft);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 
 /* --- Modals --------------------------------------------------------------- */
@@ -1315,7 +1360,7 @@ progress::-webkit-progress-value {
   width: min(500px, 90vw);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 22px;
   display: flex;
   flex-direction: column;

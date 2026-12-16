@@ -1,8 +1,10 @@
-// Display preferences: colour theme, text size, and whether the sidebar is open.
+// Display preferences: colour theme, text size, the font answers are set in,
+// and whether the sidebar is open.
 //
 // Loaded synchronously from <head> — before the body renders — so every one of
 // these is already on <html> at first paint and the window never flashes the
-// wrong theme, the wrong text size, or an open sidebar that then snaps shut.
+// wrong theme, the wrong text size or font, or an open sidebar that then snaps
+// shut.
 // They live in localStorage rather than the settings file because they're
 // per-machine display choices, and because they have to be readable before the
 // Tauri backend is reachable.
@@ -10,9 +12,11 @@
   const THEME_KEY = 'openyoke.theme';
   const FONT_KEY = 'openyoke.fontScale';
   const SIDEBAR_KEY = 'openyoke.sidebar';
+  const ANSWER_FONT_KEY = 'openyoke.answerFont';
 
   const THEMES = ['system', 'light', 'dark'];
   const FONT_SCALES = ['0.9', '1', '1.15', '1.3']; // must match index.html's <select>
+  const ANSWER_FONTS = ['serif', 'sans']; // likewise
   const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
   const root = document.documentElement;
 
@@ -38,6 +42,7 @@
   let theme = read(THEME_KEY, THEMES, 'system');
   let fontScale = read(FONT_KEY, FONT_SCALES, '1');
   let sidebar = read(SIDEBAR_KEY, ['expanded', 'collapsed'], 'expanded');
+  let answerFont = read(ANSWER_FONT_KEY, ANSWER_FONTS, 'serif');
 
   // --- Applying ------------------------------------------------------------
 
@@ -48,6 +53,10 @@
 
   function applyFontScale() {
     root.style.setProperty('--font-scale', fontScale);
+  }
+
+  function applyAnswerFont() {
+    root.setAttribute('data-answer-font', answerFont);
   }
 
   function applySidebar() {
@@ -61,6 +70,7 @@
 
   applyTheme();
   applyFontScale();
+  applyAnswerFont();
   applySidebar();
 
   // --- Changing ------------------------------------------------------------
@@ -78,6 +88,13 @@
     fontScale = next;
     write(FONT_KEY, next);
     applyFontScale();
+  }
+
+  function setAnswerFont(next) {
+    if (!ANSWER_FONTS.includes(next)) return;
+    answerFont = next;
+    write(ANSWER_FONT_KEY, next);
+    applyAnswerFont();
   }
 
   function setSidebar(next) {
@@ -114,6 +131,12 @@
       fontSelect.addEventListener('change', () => setFontScale(fontSelect.value));
     }
 
+    const answerFontSelect = document.getElementById('answer-font');
+    if (answerFontSelect) {
+      answerFontSelect.value = answerFont;
+      answerFontSelect.addEventListener('change', () => setAnswerFont(answerFontSelect.value));
+    }
+
     const toggle = document.getElementById('sidebar-toggle');
     if (toggle) toggle.addEventListener('click', toggleSidebar);
     applySidebar(); // now that the button exists, label it
@@ -137,8 +160,12 @@
     get sidebar() {
       return sidebar;
     },
+    get answerFont() {
+      return answerFont;
+    },
     setTheme,
     setFontScale,
+    setAnswerFont,
     setSidebar,
     toggleSidebar,
   };
