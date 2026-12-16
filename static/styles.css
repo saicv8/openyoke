@@ -760,9 +760,39 @@ button.danger-solid:hover {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 24px;
   margin: 2px 0 10px;
   font-size: var(--fs-xs);
   color: var(--text-faint);
+}
+
+/* Retry and "Retry with…", at the end of the model line. Always shown on the
+   turn you're on; on the others, while the pointer or keyboard is on them. */
+.msg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.msg-model.current .msg-actions,
+.msg-model:hover .msg-actions,
+.msg-actions:focus-within {
+  opacity: 1;
+}
+.msg-actions button,
+.msg-actions select {
+  width: auto;
+  padding: 1px 8px;
+  font-size: var(--fs-xs);
+}
+.msg-actions select {
+  max-width: 160px;
+}
+.msg-actions :disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 /* Marks an answer that didn't finish: cut off, stopped, interrupted or

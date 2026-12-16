@@ -197,6 +197,30 @@ mod tests {
         assert!(!ids.contains(&3)); // sibling branch excluded
     }
 
+    /// Retrying an answer adds a sibling with the same question. The model
+    /// must see exactly what it saw the first time: the same ancestors, and
+    /// nothing from the original answer or what was asked under it.
+    #[test]
+    fn a_retried_sibling_has_exactly_the_original_context() {
+        let nodes = vec![
+            node(1, None, "q1", "a1"),
+            node(2, Some(1), "why?", "first answer"),
+            node(3, Some(2), "follow-up", "a3"),
+            node(4, Some(1), "why?", "second answer"), // the retry
+        ];
+        let original = find_node(&nodes, 2).unwrap();
+        let retry = find_node(&nodes, 4).unwrap();
+        let first_time = ancestor_path(&nodes, original.parent_id);
+        let again = ancestor_path(&nodes, retry.parent_id);
+        assert_eq!(ids(first_time.iter().copied()), ids(again.iter().copied()));
+        assert_eq!(
+            build_chat_messages(&first_time, &original.question),
+            build_chat_messages(&again, &retry.question)
+        );
+        let seen = ids(again.iter().copied());
+        assert!(!seen.contains(&2) && !seen.contains(&3));
+    }
+
     #[test]
     fn ancestor_path_excludes_cousins() {
         // Two branches under root: A(2)->A2(4), B(3)->B2(5). A2's context never sees B.

@@ -82,6 +82,11 @@ pub struct Job {
     /// under it, can be asked again this way.
     #[serde(default)]
     pub retry_of: Option<u64>,
+    /// Ask this node's question again as a new node beside it: the same
+    /// parent and question, so the same context, with a new id and this
+    /// job's model, options and position. The original is left as it is.
+    #[serde(default)]
+    pub sibling_of: Option<u64>,
 }
 
 /// The generations running now, by id, so each can be stopped and so a node
@@ -184,7 +189,13 @@ impl<'a> Runner<'a> {
         if job.model.trim().is_empty() {
             return Err("No model selected. Pick or download a model first.".to_string());
         }
-        if job.retry_of.is_none() && job.question.trim().is_empty() {
+        if job.retry_of.is_some() && job.sibling_of.is_some() {
+            return Err(
+                "A question is asked again either in place or beside itself, not both.".to_string(),
+            );
+        }
+        let asked_before = job.retry_of.is_some() || job.sibling_of.is_some();
+        if !asked_before && job.question.trim().is_empty() {
             return Err("Type a question first.".to_string());
         }
 
@@ -196,9 +207,10 @@ impl<'a> Runner<'a> {
             self.registry.is_running(conversation_id, id)
         });
 
-        let node = match job.retry_of {
-            Some(id) => ask_again(&mut conversation, id, job, now)?,
-            None => ask(&mut conversation, job, now)?,
+        let node = match (job.retry_of, job.sibling_of) {
+            (Some(id), _) => ask_again(&mut conversation, id, job, now)?,
+            (None, Some(id)) => ask_beside(&mut conversation, id, job, now)?,
+            (None, None) => ask(&mut conversation, job, now)?,
         };
         let path: Vec<Node> = tree::ancestor_path(&conversation.nodes, node.parent_id)
             .into_iter()
@@ -450,6 +462,24 @@ fn ask(conversation: &mut Conversation, job: &Job, now: u64) -> Result<Node, Str
     };
     add_node(conversation, node.clone());
     Ok(node)
+}
+
+/// Ask node `id`'s question again as a new `Streaming` node beside it, under
+/// the same parent, so the model sees exactly what it saw the first time.
+fn ask_beside(
+    conversation: &mut Conversation,
+    id: u64,
+    job: &Job,
+    now: u64,
+) -> Result<Node, String> {
+    let original =
+        tree::find_node(&conversation.nodes, id).ok_or_else(|| format!("Node {id} not found"))?;
+    let job = Job {
+        parent_id: original.parent_id,
+        question: original.question.clone(),
+        ..job.clone()
+    };
+    ask(conversation, &job, now)
 }
 
 /// Reset node `id` to ask its question again, as `Streaming`.
@@ -1171,6 +1201,112 @@ mod tests {
     }
 
     #[test]
+    fn retrying_beside_a_node_keeps_the_original_and_its_context() {
+        let world = World::new();
+        world.add(Node {
+            id: 1,
+            question: "root".into(),
+            answer: "r".into(),
+            ..Default::default()
+        });
+        let mut original = Node {
+            id: 2,
+            parent_id: Some(1),
+            question: "why?".into(),
+            answer: "first".into(),
+            model: "ollama:m".into(),
+            x: 5.0,
+            ..Default::default()
+        };
+        original.normalize(); // as it's saved
+        world.add(original.clone());
+        world.add(Node {
+            id: 3,
+            parent_id: Some(2),
+            question: "and then?".into(),
+            answer: "a".into(),
+            ..Default::default()
+        });
+        let again = Job {
+            sibling_of: Some(2),
+            question: String::new(),
+            parent_id: None,
+            model: "anthropic:c".into(),
+            x: 300.0,
+            y: 40.0,
+            ..job("")
+        };
+
+        let runner = Runner {
+            root: &world.dir.0,
+            write_lock: &world.lock,
+            registry: &world.registry,
+            ui: &deaf,
+            flush_every: Duration::ZERO,
+        };
+        let mut generation = runner.start(&again, 100).unwrap();
+        let shown: Vec<u64> = generation.path().iter().map(|n| n.id).collect();
+        let first_time: Vec<u64> = tree::ancestor_path(&world.conversation().nodes, Some(1))
+            .iter()
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(
+            shown, first_time,
+            "the model sees what it saw the first time"
+        );
+        assert_eq!(generation.question(), "why?");
+        let provider = answers(vec![text("second")]);
+        let ending = block_on(generation.stream(&provider, &ChatRequest::default()));
+        let node = generation.finish(ending).unwrap();
+
+        assert_eq!((node.id, node.parent_id), (4, Some(1)));
+        assert_eq!(
+            (node.question.as_str(), node.answer.as_str()),
+            ("why?", "second")
+        );
+        assert_eq!(
+            (node.model.as_str(), node.x, node.y),
+            ("anthropic:c", 300.0, 40.0)
+        );
+        assert_eq!(world.node(2), original, "the original survives untouched");
+        assert_eq!(
+            world.node(3).parent_id,
+            Some(2),
+            "and so does what was asked under it"
+        );
+        assert_eq!(world.conversation().meta.active_leaf, Some(4));
+    }
+
+    #[test]
+    fn retrying_beside_needs_a_node_and_cannot_also_be_in_place() {
+        let world = World::new();
+        world.add(Node {
+            id: 1,
+            question: "q".into(),
+            status: NodeStatus::Stopped,
+            ..Default::default()
+        });
+        let error = world
+            .ask(
+                &Job {
+                    sibling_of: Some(9),
+                    ..job("")
+                },
+                &answers(vec![]),
+            )
+            .unwrap_err();
+        assert!(error.contains("not found"), "{error}");
+        let both = Job {
+            sibling_of: Some(1),
+            retry_of: Some(1),
+            ..job("")
+        };
+        let error = world.ask(&both, &answers(vec![])).unwrap_err();
+        assert!(error.contains("not both"), "{error}");
+        assert_eq!(world.conversation().nodes.len(), 1);
+    }
+
+    #[test]
     fn a_failed_or_unfinished_answer_cannot_be_followed_on_from() {
         let world = World::new();
         world.add(Node {
@@ -1288,6 +1424,7 @@ mod tests {
             "x": 1.5,
             "y": 2.5,
             "retryOf": null,
+            "siblingOf": 7,
         }))
         .unwrap();
         assert_eq!(
@@ -1302,6 +1439,7 @@ mod tests {
                 x: 1.5,
                 y: 2.5,
                 retry_of: None,
+                sibling_of: Some(7),
             }
         );
         let typo = serde_json::json!({ "generationId": "g", "conversationId": 3, "model": "m", "retry_of": 1 });

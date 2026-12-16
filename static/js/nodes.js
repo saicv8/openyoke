@@ -14,7 +14,7 @@ import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCar
 import { renderMarkdown } from './markdown.js';
 import { baseUrl, settingsOpen } from './settings.js';
 import { state } from './state.js';
-import { renderPanel, selectNode } from './transcript.js';
+import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
 
 const nodeForm = document.getElementById('node-form');
 const nodeSend = document.getElementById('node-send');
@@ -35,7 +35,7 @@ function setGenerating(generating) {
   nodePrompt.disabled = generating;
   nodeDelete.disabled = generating;
   newThreadButton.disabled = generating;
-  document.querySelectorAll('.msg-retry').forEach((button) => { button.disabled = generating; });
+  document.querySelectorAll('.msg-retry, .msg-retry-with').forEach((control) => { control.disabled = generating; });
 }
 
 /// Put a node the backend sent on screen, or bring the one there up to date.
@@ -91,13 +91,25 @@ function describe(node) {
 /// then on it's a real node on the canvas, whatever happens to the reply.
 ///
 /// `retryOf` asks that unfinished node again in place, keeping its id and
-/// position; otherwise a new node goes under `parentId` at `pos`.
-async function send({ conversationId, parentId, question, pos, retryOf = null }) {
-  const wasEmpty = retryOf == null && state.nodeIndex.size === 0;
+/// position. `siblingOf` asks that node's question again as a new node beside
+/// it, at `pos`. Otherwise a new node with `question` goes under `parentId` at
+/// `pos`. The model and options default to what the composer has chosen.
+async function send({
+  conversationId,
+  parentId,
+  question,
+  pos,
+  retryOf = null,
+  siblingOf = null,
+  model = modelSelect.value,
+  options = { webSearch: state.webSearchOn },
+}) {
+  const typed = retryOf == null && siblingOf == null; // a new question from the composer
+  const wasEmpty = typed && state.nodeIndex.size === 0;
   const generation = { id: crypto.randomUUID(), stopping: false };
   running = generation;
   setGenerating(true);
-  statusDiv.textContent = state.webSearchOn ? 'Searching the web…' : 'Generating…';
+  statusDiv.textContent = options.webSearch ? 'Searching the web…' : 'Generating…';
 
   let nodeId = retryOf;
   let answer = '';
@@ -172,17 +184,18 @@ async function send({ conversationId, parentId, question, pos, retryOf = null })
         conversationId,
         parentId,
         question,
-        model: modelSelect.value,
-        options: { webSearch: state.webSearchOn },
+        model,
+        options,
         x: pos.x,
         y: pos.y,
         retryOf,
+        siblingOf,
       },
       channel,
     });
     settle(node);
     // The question is kept on its node now, failed or not.
-    if (retryOf == null) nodePrompt.value = '';
+    if (typed) nodePrompt.value = '';
     statusDiv.textContent = describe(node);
 
     if (wasEmpty) {
@@ -225,19 +238,27 @@ async function askNext(question) {
   await send({ conversationId: state.currentConversationId, parentId, question, pos });
 }
 
-/// Ask an unfinished node's question again, in place, with the model and
-/// options chosen now.
-async function retry(nodeId) {
+/// Ask a node's question again, with the same options and with `model`, or
+/// the model that answered it. An unfinished answer with nothing under it is
+/// replaced in place; any other gets a new sibling beside it, so the original
+/// survives and the two can be compared.
+async function retry(nodeId, model = null) {
   if (state.generating) return;
   const node = state.nodeIndex.get(nodeId);
   if (!node) return;
-  await send({
+  const again = {
     conversationId: state.currentConversationId,
     parentId: node.parentId,
     question: node.question,
-    pos: { x: node.x, y: node.y },
-    retryOf: node.id,
-  });
+    // Nodes from before models were recorded fall back to the picker's.
+    model: model || node.model || modelSelect.value,
+    options: { webSearch: Boolean(node.options?.webSearch) },
+  };
+  if (canRetryInPlace(node)) {
+    await send({ ...again, pos: { x: node.x, y: node.y }, retryOf: node.id });
+  } else {
+    await send({ ...again, pos: placeChild(node.parentId), siblingOf: node.id });
+  }
 }
 
 async function deleteSelectedNode() {
@@ -290,6 +311,10 @@ nodeDelete.addEventListener('click', deleteSelectedNode);
 transcript.addEventListener('click', (event) => {
   const button = event.target.closest('.msg-retry');
   if (button) retry(Number(button.dataset.retry));
+});
+transcript.addEventListener('change', (event) => {
+  const picker = event.target.closest('.msg-retry-with');
+  if (picker?.value) retry(Number(picker.dataset.retry), picker.value);
 });
 webToggle.addEventListener('click', () => {
   state.webSearchOn = !state.webSearchOn;
