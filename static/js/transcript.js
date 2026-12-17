@@ -3,7 +3,7 @@ import { renderAnswer } from './answer.js';
 import { invoke } from './api.js';
 import { renderComposer } from './composer.js';
 import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
-import { cardById } from './graph.js';
+import { followActiveNode } from './graph.js';
 import { icon } from './icons.js';
 import { SAFE_LINK_SCHEME } from './markdown.js';
 import { fillModelOptions } from './picker.js';
@@ -387,10 +387,9 @@ export function renderPanel(scroll = 'question') {
 /// Make `id` the active node (null: a new thread) and show the path to it.
 export function selectNode(id, scroll = 'question') {
   const previous = state.activeLeaf;
-  if (previous != null) cardById.get(previous)?.classList.remove('selected');
   state.activeLeaf = id;
   state.editingNodeId = null; // an open edit belongs to the branch on screen
-  if (id != null) cardById.get(id)?.classList.add('selected');
+  followActiveNode(previous);
   renderPanel(scroll);
   if (id !== previous) rememberActiveLeaf(id);
 }

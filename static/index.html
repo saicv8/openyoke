@@ -230,6 +230,12 @@
                 <svg id="graph-edges" xmlns="http://www.w3.org/2000/svg"></svg>
                 <!-- .gnode cards are appended here by js/graph.js -->
               </div>
+              <!-- Over the canvas: the pane's header has no room left at its narrowest. -->
+              <div id="graph-controls" class="graph-controls hidden" role="toolbar" aria-label="Graph view">
+                <button id="graph-fit" type="button" title="Fit the whole graph in view">Fit</button>
+                <button id="graph-tidy" type="button"
+                  title="Lay the graph out as tidy trees. Cards you placed by hand move too.">Tidy</button>
+              </div>
               <div id="graph-hint" class="graph-hint hidden">
                 Drag to pan · scroll to zoom · click a node to open it
               </div>

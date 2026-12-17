@@ -196,6 +196,16 @@ on; the graph beside it shows the whole tree, with that node highlighted.
 - **Navigate the canvas:** drag the background to **pan**, scroll to **zoom**, and
   drag a node to **reposition** it (positions are saved). Click a node to read the
   path to it in the chat. A conversation reopens on the node you left it on.
+- **Follow your place:** the path the chat shows is lit in the graph, from the
+  thread's first question down to the node you're on. When you move to a node
+  that's out of view (a new answer, another version, a branch), the canvas pans to it.
+- **Fit and Tidy:** the buttons at the bottom right of the canvas. **Fit** brings
+  the whole graph into view. **Tidy** lays it out as neat trees, one per thread,
+  and saves the new positions (cards you placed by hand move too).
+- **Fold a branch away:** hover a node with follow-ups and click the chevron on
+  its bottom edge. The node then shows **+N** for what's folded under it; click
+  that to unfold. Folds are saved, and a fold opens by itself when you move to
+  a node inside it.
 - **The graph pane:** drag its edge to resize it, **⤢** to expand it over the whole
   window (again to put it back), and **✕** to hide it. In a narrow window it slides
   over the chat instead; open it from the button at the top right of the chat.

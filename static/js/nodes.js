@@ -12,7 +12,15 @@ import {
 import { clearPrompt, syncSend } from './composer.js';
 import { confirmDialog, confirmOpen } from './dialogs.js';
 import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
-import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCardAnswer } from './graph.js';
+import {
+  addNodeCard,
+  drawEdge,
+  placeChild,
+  refreshNodeCard,
+  renderGraph,
+  setCardAnswer,
+  syncFolds,
+} from './graph.js';
 import { currentPage } from './pages.js';
 import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
@@ -50,14 +58,15 @@ function showNode(conversationId, node) {
   if (conversationId !== state.currentConversationId) return;
   const shown = state.nodeIndex.get(node.id);
   if (shown) {
-    // The card may have been dragged meanwhile; where it is now wins.
-    Object.assign(shown, node, { x: shown.x, y: shown.y });
+    // The card may have been dragged or folded meanwhile; what it is now wins.
+    Object.assign(shown, node, { x: shown.x, y: shown.y, collapsed: shown.collapsed });
     refreshNodeCard(shown);
     return;
   }
   addNodeCard(node);
   const parent = node.parentId != null ? state.nodeIndex.get(node.parentId) : null;
   if (parent) drawEdge(parent, node);
+  syncFolds(); // its parent may need a fold toggle now
 }
 
 /// Ask the backend to stop `generation`. It answers false when the generation

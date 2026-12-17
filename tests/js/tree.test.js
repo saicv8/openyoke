@@ -4,7 +4,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { childrenOf, descendLatest, siblingsOf, turnNumber } from '../../static/js/tree.js';
+import {
+  childMap,
+  childrenOf,
+  descendants,
+  descendLatest,
+  foldedAbove,
+  hiddenIds,
+  pathTo,
+  siblingsOf,
+  turnNumber,
+} from '../../static/js/tree.js';
 
 /// 1 ─┬─ 2 ── 4
 ///    └─ 3
@@ -122,4 +132,61 @@ test('descending stops at a loop in the parent links', () => {
     [2, { id: 2, parentId: 1, createdAt: 2 }],
   ]);
   assert.equal(descendLatest(nodes, 1), 2);
+});
+
+// --- The graph's path and folds ---------------------------------------------
+
+test('the path runs from the thread root down to the node', () => {
+  assert.deepEqual(pathTo(conversation(), 4), [1, 2, 4]);
+  assert.deepEqual(pathTo(conversation(), 5), [5]);
+  assert.deepEqual(pathTo(conversation(), null), []);
+  assert.deepEqual(pathTo(conversation(), 99), []);
+});
+
+test('the path stops at a loop in the parent links', () => {
+  const nodes = new Map([
+    [1, { id: 1, parentId: 2 }],
+    [2, { id: 2, parentId: 1 }],
+  ]);
+  assert.deepEqual(pathTo(nodes, 1), [2, 1]);
+});
+
+test('a child map lists follow-ups oldest first, with orphans as roots', () => {
+  const nodes = conversation();
+  nodes.set(6, { id: 6, parentId: 42 }); // its parent was deleted
+  const children = childMap(nodes);
+  assert.deepEqual(ids(children.get(null)), [1, 5, 6]);
+  assert.deepEqual(ids(children.get(1)), [2, 3]);
+  assert.equal(children.get(4), undefined);
+});
+
+test('descendants are everything under a node, at any depth', () => {
+  assert.deepEqual(descendants(conversation(), 1).sort(), [2, 3, 4]);
+  assert.deepEqual(descendants(conversation(), 4), []);
+});
+
+test('descendants stop at a loop in the parent links', () => {
+  const nodes = new Map([
+    [1, { id: 1, parentId: 2 }],
+    [2, { id: 2, parentId: 1 }],
+  ]);
+  assert.deepEqual(descendants(nodes, 1), [2]);
+});
+
+test('folding a node hides everything under it, and only that', () => {
+  const nodes = conversation();
+  assert.deepEqual([...hiddenIds(nodes)], []);
+  nodes.get(2).collapsed = true;
+  assert.deepEqual([...hiddenIds(nodes)], [4]);
+  nodes.get(1).collapsed = true;
+  assert.deepEqual([...hiddenIds(nodes)].sort(), [2, 3, 4]);
+});
+
+test('the folds above a node are what to open to show it, nearest first', () => {
+  const nodes = conversation();
+  assert.deepEqual(foldedAbove(nodes, 4), []);
+  nodes.get(1).collapsed = true;
+  nodes.get(2).collapsed = true;
+  nodes.get(4).collapsed = true; // its own fold doesn't hide it
+  assert.deepEqual(foldedAbove(nodes, 4), [2, 1]);
 });

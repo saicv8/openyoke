@@ -11,6 +11,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::Deserialize;
+
 use crate::model::Node;
 use crate::providers::Message;
 
@@ -114,6 +116,40 @@ pub fn set_position(nodes: &mut [Node], id: u64, x: f64, y: f64) -> Option<Node>
     node.x = x;
     node.y = y;
     Some(node.clone())
+}
+
+/// A change to one node's place in the graph: where it is, and whether its
+/// follow-ups are folded away. A field left out stays as it is.
+#[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeLayout {
+    pub id: u64,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub collapsed: Option<bool>,
+}
+
+/// Apply layout changes to many nodes at once, as Tidy does. Nothing changes
+/// unless every node named is there; otherwise the first missing id is the
+/// error.
+pub fn apply_layout(nodes: &mut [Node], changes: &[NodeLayout]) -> Result<(), u64> {
+    let index: HashMap<u64, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+    if let Some(missing) = changes.iter().find(|c| !index.contains_key(&c.id)) {
+        return Err(missing.id);
+    }
+    for change in changes {
+        let node = &mut nodes[index[&change.id]];
+        if let Some(x) = change.x {
+            node.x = x;
+        }
+        if let Some(y) = change.y {
+            node.y = y;
+        }
+        if let Some(collapsed) = change.collapsed {
+            node.collapsed = collapsed;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -332,5 +368,56 @@ mod tests {
         assert_eq!(updated.y, 34.0);
         assert_eq!(nodes[0].x, 12.5);
         assert!(set_position(&mut nodes, 99, 1.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn apply_layout_moves_and_folds_only_what_it_names() {
+        let mut nodes = vec![node(1, None, "q1", "a1"), node(2, Some(1), "q2", "a2")];
+        nodes[1].x = 5.0;
+        apply_layout(
+            &mut nodes,
+            &[
+                NodeLayout {
+                    id: 1,
+                    x: Some(10.0),
+                    y: Some(20.0),
+                    collapsed: Some(true),
+                },
+                NodeLayout {
+                    id: 2,
+                    y: Some(200.0),
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            (nodes[0].x, nodes[0].y, nodes[0].collapsed),
+            (10.0, 20.0, true)
+        );
+        assert_eq!(
+            (nodes[1].x, nodes[1].y, nodes[1].collapsed),
+            (5.0, 200.0, false)
+        );
+    }
+
+    #[test]
+    fn apply_layout_changes_nothing_if_a_node_is_missing() {
+        let mut nodes = vec![node(1, None, "q1", "a1")];
+        let before = nodes.clone();
+        let changes = [
+            NodeLayout {
+                id: 1,
+                x: Some(99.0),
+                ..Default::default()
+            },
+            NodeLayout {
+                id: 7,
+                collapsed: Some(true),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(apply_layout(&mut nodes, &changes), Err(7));
+        assert_eq!(nodes, before);
     }
 }

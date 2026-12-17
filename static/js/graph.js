@@ -1,14 +1,18 @@
-// The graph canvas: cards, curved edges, pan/zoom, and dragging nodes.
+// The graph canvas: cards, curved edges, pan/zoom, dragging nodes, the
+// active path, folding subtrees away, and Tidy.
 import { invoke } from './api.js';
 import { nodePrompt, statusDiv } from './dom.js';
 import { state } from './state.js';
+import { tidyLayout } from './tidy.js';
 import { selectNode, startNewThread } from './transcript.js';
+import { childMap, foldedAbove, hiddenIds, pathTo } from './tree.js';
 import { PROVIDERS, splitModel, truncate } from './util.js';
 
 // --- Graph elements ---------------------------------------------------------
 const viewport = document.getElementById('graph-viewport');
 const world = document.getElementById('graph-world');
 const edgesSvg = document.getElementById('graph-edges');
+const controls = document.getElementById('graph-controls');
 
 // ============================================================================
 // Graph engine (free-drag canvas, pan/zoom, curved edges)
@@ -18,6 +22,7 @@ const CARD_W = 240;
 const CARD_H = 120;
 const GAP_X = 40;
 const GAP_Y = 90;
+const TIDY_ROW_GAP = 56; // between the tallest card on a row and the next row
 const ZOOM_MIN = 0.3;
 const ZOOM_MAX = 2.2;
 const DRAG_THRESHOLD2 = 16; // 4px squared
@@ -29,6 +34,8 @@ let zoom = 1;
 export const cardById = new Map(); // id -> HTMLElement
 const edgeByChild = new Map(); // childId -> <path>
 const edgesByParent = new Map(); // parentId -> [<path>]
+let pathIds = new Set(); // the active path, root to activeLeaf
+let hidden = new Set(); // folded away under a collapsed node
 
 // Gesture state
 let gesture = null; // 'pan' | 'drag' | null
@@ -76,6 +83,8 @@ export function addNodeCard(node) {
   const kind = node.status?.kind;
   if (kind === 'streaming') card.classList.add('streaming');
   if (kind === 'failed') card.classList.add('failed');
+  if (pathIds.has(node.id)) card.classList.add('on-path');
+  if (hidden.has(node.id)) card.classList.add('folded-away');
 
   const branch = document.createElement('button');
   branch.className = 'node-branch';
@@ -124,6 +133,7 @@ export function refreshNodeCard(node) {
   cardById.get(node.id)?.remove();
   addNodeCard(node);
   redrawEdgesFor(node.id);
+  syncFolds();
 }
 
 /// Show the answer so far on a node's card while it streams.
@@ -158,6 +168,8 @@ export function drawEdge(parent, child) {
   path.dataset.parent = String(parent.id);
   path.dataset.child = String(child.id);
   path.setAttribute('d', edgePath(parent, child));
+  if (pathIds.has(child.id)) path.classList.add('on-path');
+  if (hidden.has(child.id)) path.classList.add('folded-away');
   edgesSvg.appendChild(path);
   edgeByChild.set(child.id, path);
   if (!edgesByParent.has(parent.id)) edgesByParent.set(parent.id, []);
@@ -192,19 +204,231 @@ export function renderGraph() {
       if (parent) drawEdge(parent, node);
     }
   });
+  syncFolds();
+  showActivePath();
+}
+
+function redrawAllEdges() {
+  edgeByChild.forEach((path, childId) => {
+    const child = state.nodeIndex.get(childId);
+    const parent = state.nodeIndex.get(Number(path.dataset.parent));
+    if (child && parent) path.setAttribute('d', edgePath(parent, child));
+  });
+}
+
+// --- The active path ----------------------------------------------------------
+
+/// Light the cards and edges from the thread's first question down to the
+/// active node: the path the chat shows, and the context the next question
+/// gets.
+export function showActivePath() {
+  pathIds = new Set(pathTo(state.nodeIndex, state.activeLeaf));
+  cardById.forEach((card, id) => card.classList.toggle('on-path', pathIds.has(id)));
+  edgeByChild.forEach((path, childId) => {
+    const on = pathIds.has(childId);
+    path.classList.toggle('on-path', on);
+    if (on) edgesSvg.appendChild(path); // drawn over the other edges
+  });
+}
+
+/// The graph's side of moving to another node: mark it, light its path,
+/// unfold whatever hides it, and bring it into view if it's out of sight.
+export function followActiveNode(previous) {
+  const id = state.activeLeaf;
+  if (previous != null) cardById.get(previous)?.classList.remove('selected');
+  if (id != null) cardById.get(id)?.classList.add('selected');
+  const moved = id != null && id !== previous;
+  if (moved) unfoldTo(id);
+  showActivePath();
+  if (moved) bringIntoView(id);
+}
+
+let glideTimer = null;
+
+/// Move the view smoothly (instantly with reduced motion: see styles.css).
+function glide() {
+  world.classList.add('gliding');
+  applyTransform();
+  clearTimeout(glideTimer);
+  glideTimer = setTimeout(() => world.classList.remove('gliding'), 320);
+}
+
+function stopGliding() {
+  clearTimeout(glideTimer);
+  world.classList.remove('gliding');
+}
+
+/// Pan so the node's card is in view: centred, if any of it was out of
+/// sight. A card already in view stays put, so clicking one doesn't move the
+/// canvas under the pointer.
+function bringIntoView(id) {
+  const rect = viewport.getBoundingClientRect();
+  const node = state.nodeIndex.get(id);
+  const card = cardById.get(id);
+  if (!rect.width || fitPending || !node || !card || hidden.has(id)) return;
+  const margin = 24;
+  const height = card.offsetHeight || CARD_H;
+  const left = panX + node.x * zoom;
+  const top = panY + node.y * zoom;
+  const inView =
+    left >= margin &&
+    top >= margin &&
+    left + CARD_W * zoom <= rect.width - margin &&
+    top + height * zoom <= rect.height - margin;
+  if (inView) return;
+  panX = rect.width / 2 - (node.x + CARD_W / 2) * zoom;
+  panY = rect.height / 2 - (node.y + height / 2) * zoom;
+  glide();
+}
+
+// --- Folding subtrees away --------------------------------------------------------
+
+/// Save layout changes (positions, folds). If they can't be saved, `undo`
+/// puts the canvas back the way the file still has it.
+function saveLayout(changes, undo) {
+  if (!changes.length) return;
+  const conversationId = state.currentConversationId;
+  invoke('update_layout', { conversationId, nodes: changes }).catch((error) => {
+    if (conversationId === state.currentConversationId) undo();
+    statusDiv.textContent = `Could not save the graph: ${error}`;
+  });
+}
+
+const FOLD_OPEN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10 8 6.5l3.5 3.5" /></svg>';
+
+/// Bring the fold toggles and what's folded away up to date after the tree
+/// changed. A card gets a toggle once something has been asked under it; a
+/// collapsed card says how many follow-ups it holds.
+export function syncFolds() {
+  const children = childMap(state.nodeIndex);
+  hidden = hiddenIds(state.nodeIndex, children);
+  const below = new Map(); // id -> how many nodes are under it
+  const countBelow = (id, seen) => {
+    if (below.has(id)) return below.get(id);
+    seen.add(id);
+    let count = 0;
+    for (const kid of children.get(id) || []) if (!seen.has(kid.id)) count += 1 + countBelow(kid.id, seen);
+    below.set(id, count);
+    return count;
+  };
+  cardById.forEach((card, id) => {
+    card.classList.toggle('folded-away', hidden.has(id));
+    const count = countBelow(id, new Set());
+    let toggle = card.querySelector('.node-fold');
+    if (!count) {
+      toggle?.remove();
+      card.classList.remove('collapsed');
+      return;
+    }
+    if (!toggle) {
+      toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'node-fold';
+      card.appendChild(toggle);
+    }
+    const folded = Boolean(state.nodeIndex.get(id)?.collapsed);
+    const what = count === 1 ? 'the follow-up' : `the ${count} follow-ups`;
+    const label = folded ? `Show ${what} folded under this node` : `Fold away ${what} under this node`;
+    card.classList.toggle('collapsed', folded);
+    toggle.setAttribute('aria-expanded', String(!folded));
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+    if (folded) toggle.textContent = `+${count}`;
+    else toggle.innerHTML = FOLD_OPEN;
+  });
+  edgeByChild.forEach((path, childId) => path.classList.toggle('folded-away', hidden.has(childId)));
+  controls.classList.toggle('hidden', state.nodeIndex.size === 0);
+}
+
+function toggleFold(id) {
+  const node = state.nodeIndex.get(id);
+  if (!node) return;
+  node.collapsed = !node.collapsed;
+  syncFolds();
+  saveLayout([{ id, collapsed: node.collapsed }], () => {
+    node.collapsed = !node.collapsed;
+    syncFolds();
+  });
+}
+
+/// Unfold the collapsed nodes above `id`, so its card can be seen.
+function unfoldTo(id) {
+  const folds = foldedAbove(state.nodeIndex, id);
+  if (!folds.length) return;
+  folds.forEach((fold) => {
+    state.nodeIndex.get(fold).collapsed = false;
+  });
+  syncFolds();
+  saveLayout(
+    folds.map((fold) => ({ id: fold, collapsed: false })),
+    () => {
+      folds.forEach((fold) => {
+        const node = state.nodeIndex.get(fold);
+        if (node) node.collapsed = true;
+      });
+      syncFolds();
+    },
+  );
+}
+
+// --- Tidy -------------------------------------------------------------------------
+
+function placeCard(id) {
+  const node = state.nodeIndex.get(id);
+  const card = cardById.get(id);
+  if (!node || !card) return;
+  card.style.left = `${node.x}px`;
+  card.style.top = `${node.y}px`;
+}
+
+/// Lay the whole graph out as tidy trees (js/tidy.js), save the new
+/// positions in one write, and fit the result in view.
+function tidy() {
+  const nodes = state.nodeIndex;
+  if (!nodes.size) return;
+  const positions = tidyLayout(nodes, {
+    width: CARD_W,
+    gapX: GAP_X,
+    gapY: TIDY_ROW_GAP,
+    heightOf: (id) => (hidden.has(id) ? 0 : cardById.get(id)?.offsetHeight || 0),
+    minHeight: CARD_H,
+  });
+  const before = new Map();
+  const changes = [];
+  positions.forEach(({ x, y }, id) => {
+    const node = nodes.get(id);
+    if (!node || (node.x === x && node.y === y)) return;
+    before.set(id, { x: node.x, y: node.y });
+    node.x = x;
+    node.y = y;
+    placeCard(id);
+    changes.push({ id, x, y });
+  });
+  redrawAllEdges();
+  fitViewport({ glide: true });
+  saveLayout(changes, () => {
+    before.forEach((position, id) => {
+      const node = nodes.get(id);
+      if (!node) return;
+      Object.assign(node, position);
+      placeCard(id);
+    });
+    redrawAllEdges();
+  });
 }
 
 // Asked to fit while the pane was shut, so do it once the pane opens.
 let fitPending = false;
 
-export function fitViewport() {
+/// Zoom and pan so every card that isn't folded away is in view.
+export function fitViewport({ glide: smoothly = false } = {}) {
   const rect = viewport.getBoundingClientRect();
   if (!rect.width) {
     fitPending = true;
     return;
   }
   fitPending = false;
-  const nodes = [...state.nodeIndex.values()];
+  const nodes = [...state.nodeIndex.values()].filter((n) => !hidden.has(n.id));
   if (!nodes.length) {
     zoom = 1;
     panX = rect.width / 2 - CARD_W / 2;
@@ -220,7 +444,7 @@ export function fitViewport() {
     minX = Math.min(minX, n.x);
     minY = Math.min(minY, n.y);
     maxX = Math.max(maxX, n.x + CARD_W);
-    maxY = Math.max(maxY, n.y + CARD_H);
+    maxY = Math.max(maxY, n.y + (cardById.get(n.id)?.offsetHeight || CARD_H));
   });
   const w = Math.max(1, maxX - minX);
   const h = Math.max(1, maxY - minY);
@@ -228,7 +452,8 @@ export function fitViewport() {
   zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((rect.width - 2 * pad) / w, (rect.height - 2 * pad) / h, 1)));
   panX = (rect.width - w * zoom) / 2 - minX * zoom;
   panY = (rect.height - h * zoom) / 2 - minY * zoom;
-  applyTransform();
+  if (smoothly) glide();
+  else applyTransform();
 }
 
 // --- Placement for a new child ----------------------------------------------
@@ -249,6 +474,7 @@ export function placeChild(parentId) {
 // --- Gestures: pan / zoom / drag --------------------------------------------
 
 function beginPan(e) {
+  stopGliding();
   gesture = 'pan';
   moved = false;
   startScreen = { x: e.clientX, y: e.clientY };
@@ -267,7 +493,8 @@ function startNodeDrag(card, e) {
 
 function onWorldMouseDown(e) {
   if (e.button !== 0) return;
-  if (e.target.closest('.node-branch')) return; // handled by the click listener
+  // Buttons on cards and over the canvas handle their own clicks.
+  if (e.target.closest('.node-branch, .node-fold, #graph-controls')) return;
   const card = e.target.closest('.gnode');
   if (card) startNodeDrag(card, e);
   else beginPan(e);
@@ -356,6 +583,7 @@ function onWindowMouseUp() {
 
 function onWheel(e) {
   e.preventDefault();
+  stopGliding();
   const rect = viewport.getBoundingClientRect();
   const cx = e.clientX - rect.left;
   const cy = e.clientY - rect.top;
@@ -384,6 +612,11 @@ window.addEventListener('mousemove', onWindowMouseMove);
 window.addEventListener('mouseup', onWindowMouseUp);
 viewport.addEventListener('wheel', onWheel, { passive: false });
 viewport.addEventListener('click', (e) => {
+  const fold = e.target.closest('.node-fold');
+  if (fold) {
+    toggleFold(Number(fold.closest('.gnode').dataset.nodeId));
+    return;
+  }
   const branch = e.target.closest('.node-branch');
   if (!branch) return;
   const id = Number(branch.closest('.gnode').dataset.nodeId);
@@ -391,9 +624,12 @@ viewport.addEventListener('click', (e) => {
   nodePrompt.focus();
 });
 
+document.getElementById('graph-fit').addEventListener('click', () => fitViewport({ glide: true }));
+document.getElementById('graph-tidy').addEventListener('click', tidy);
+
 // Double-clicking empty canvas starts a new thread positioned right there.
 viewport.addEventListener('dblclick', (e) => {
-  if (e.target.closest('.gnode')) return; // a card owns its own double-click
+  if (e.target.closest('.gnode, #graph-controls')) return; // a card owns its own double-click
   const rect = viewport.getBoundingClientRect();
   // Screen point -> world coords: translate is applied outside the scale, so
   // undo the pan first, then the zoom. Centre the card under the cursor.
