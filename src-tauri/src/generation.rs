@@ -530,6 +530,7 @@ fn ask_again(
         options: job.options.clone(),
         x: node.x,
         y: node.y,
+        collapsed: node.collapsed,
         ..Default::default()
     };
     let node = node.clone();

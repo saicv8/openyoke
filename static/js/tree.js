@@ -26,7 +26,7 @@ export function childrenOf(nodes, id) {
 
 /// Oldest first, by when each was asked. Nodes saved before that was
 /// recorded have no createdAt; their ids still say which came first.
-function byAsked(a, b) {
+export function byAsked(a, b) {
   return (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id;
 }
 
@@ -52,4 +52,65 @@ export function descendLatest(nodes, id) {
     seen.add(next);
     current = next;
   }
+}
+
+/// The ids from the thread's first question down to `id`: the path the chat
+/// shows. Empty for null or a node that isn't there; a loop in the parent
+/// links stops the walk.
+export function pathTo(nodes, id) {
+  const path = [];
+  const seen = new Set();
+  let current = id;
+  while (current != null && !seen.has(current) && nodes.has(current)) {
+    seen.add(current);
+    path.push(current);
+    current = nodes.get(current).parentId;
+  }
+  return path.reverse();
+}
+
+/// Each node's follow-ups, oldest first, keyed by id (null for the thread
+/// roots). Built once, for walks over the whole tree.
+export function childMap(nodes) {
+  const map = new Map();
+  for (const node of nodes.values()) {
+    const parent = nodes.has(node.parentId) ? node.parentId : null;
+    if (!map.has(parent)) map.set(parent, []);
+    map.get(parent).push(node);
+  }
+  for (const list of map.values()) list.sort(byAsked);
+  return map;
+}
+
+/// Every node under `id`, at any depth, not counting `id` itself.
+export function descendants(nodes, id, children = childMap(nodes)) {
+  const found = [];
+  const seen = new Set([id]);
+  const stack = [...(children.get(id) || [])];
+  while (stack.length) {
+    const node = stack.pop();
+    if (seen.has(node.id)) continue; // a loop in a corrupt file
+    seen.add(node.id);
+    found.push(node.id);
+    stack.push(...(children.get(node.id) || []));
+  }
+  return found;
+}
+
+/// The ids folded out of sight: everything under a node whose follow-ups are
+/// collapsed.
+export function hiddenIds(nodes, children = childMap(nodes)) {
+  const hidden = new Set();
+  for (const node of nodes.values()) {
+    if (node.collapsed) descendants(nodes, node.id, children).forEach((id) => hidden.add(id));
+  }
+  return hidden;
+}
+
+/// The collapsed nodes above `id`, nearest first: what to unfold to show it.
+export function foldedAbove(nodes, id) {
+  return pathTo(nodes, id)
+    .slice(0, -1)
+    .reverse()
+    .filter((ancestor) => nodes.get(ancestor).collapsed);
 }

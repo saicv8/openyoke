@@ -919,6 +919,16 @@ button.danger-solid:hover {
   transform-origin: 0 0;
   will-change: transform;
 }
+/* Following the active node, Fit and Tidy move the view smoothly. Panning
+   and zooming by hand never do (js/graph.js drops the class first). */
+#graph-world.gliding {
+  transition: transform 0.28s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  #graph-world.gliding {
+    transition: none;
+  }
+}
 
 #graph-edges {
   position: absolute;
@@ -933,6 +943,16 @@ button.danger-solid:hover {
   fill: none;
   stroke: var(--edge);
   stroke-width: 1.5;
+}
+/* The path the chat shows, root to the active node. */
+.gedge.on-path {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+}
+/* Folded away under a collapsed node. */
+.gnode.folded-away,
+.gedge.folded-away {
+  display: none;
 }
 
 .gnode {
@@ -950,6 +970,11 @@ button.danger-solid:hover {
 }
 .gnode:hover {
   border-color: var(--border-strong);
+}
+/* On the active path: an accent bar down the left edge. The active node
+   itself gets the full ring below. */
+.gnode.on-path {
+  box-shadow: inset 3px 0 0 var(--accent), var(--shadow-card);
 }
 .gnode.selected {
   border-color: var(--accent);
@@ -1258,6 +1283,93 @@ a.source-chip:hover {
 .node-branch:hover {
   background: var(--hover-strong);
   color: var(--text);
+}
+
+/* Fold toggle, on the bottom edge of a card with follow-ups: a chevron that
+   shows on hover or focus, or "+N" on a collapsed card, always. */
+.node-fold {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.gnode:hover .node-fold,
+.gnode.collapsed .node-fold,
+.node-fold:focus-visible {
+  opacity: 1;
+}
+.node-fold:hover {
+  background: var(--surface);
+  border-color: var(--control-border);
+  color: var(--text);
+}
+.node-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.node-fold svg {
+  width: 12px;
+  height: 12px;
+}
+/* A collapsed card looks like the top of a small stack. */
+.gnode.collapsed {
+  box-shadow: 3px 3px 0 -1px var(--surface), 3px 3px 0 0 var(--border-strong), var(--shadow-card);
+}
+.gnode.collapsed.on-path {
+  box-shadow: inset 3px 0 0 var(--accent), 3px 3px 0 -1px var(--surface), 3px 3px 0 0 var(--border-strong),
+    var(--shadow-card);
+}
+.gnode.collapsed.selected {
+  box-shadow: 0 0 0 2px var(--accent-soft), 3px 3px 0 -1px var(--surface), 3px 3px 0 0 var(--border-strong),
+    var(--shadow-card);
+}
+
+/* Fit and Tidy, floating over the canvas's bottom-right corner. */
+.graph-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  cursor: default;
+}
+.graph-controls button {
+  padding: 4px 11px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.graph-controls button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.graph-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .graph-hint {

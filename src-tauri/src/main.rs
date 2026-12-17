@@ -539,6 +539,23 @@ fn update_node_position(
     Ok(updated)
 }
 
+/// Move nodes and fold or unfold their follow-ups in the graph, in one write:
+/// Tidy moves every node at once. Nothing is saved if any node is missing.
+#[tauri::command]
+fn update_layout(
+    app: AppHandle,
+    write_lock: State<'_, WriteLock>,
+    conversation_id: u64,
+    nodes: Vec<tree::NodeLayout>,
+) -> Result<(), String> {
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
+    tree::apply_layout(&mut conversation.nodes, &nodes)
+        .map_err(|id| format!("Node {id} not found"))?;
+    store.save(&mut conversation)
+}
+
 /// Delete a node and its entire subtree. Returns the removed ids so the
 /// frontend can prune cards + edges.
 #[tauri::command]
@@ -644,6 +661,7 @@ fn main() {
             send_message,
             cancel_generation,
             update_node_position,
+            update_layout,
             delete_node,
             delete_conversation,
             list_models,
