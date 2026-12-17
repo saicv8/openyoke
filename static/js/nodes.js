@@ -1,5 +1,6 @@
 // Asking a question (which creates a child of the selected node), stopping
 // the answer, asking one again or edited, and deleting nodes.
+import { renderAnswer } from './answer.js';
 import { Channel, invoke } from './api.js';
 import {
   createConversation,
@@ -12,7 +13,6 @@ import { clearPrompt, syncSend } from './composer.js';
 import { confirmDialog, confirmOpen } from './dialogs.js';
 import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
 import { addNodeCard, drawEdge, placeChild, refreshNodeCard, renderGraph, setCardAnswer } from './graph.js';
-import { renderMarkdown } from './markdown.js';
 import { currentPage } from './pages.js';
 import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
@@ -138,8 +138,9 @@ async function send({
     renderPanel(state.activeLeaf === node.id ? 'bottom' : 'keep');
   };
 
-  // Repaint the answer at most once per frame. Markdown renders live; partial
-  // markdown shows literally until it closes.
+  // Repaint the answer at most once per frame. Markdown renders live, and
+  // only the block still being written is redone; partial markdown (an
+  // unclosed ** or $) shows literally until it closes.
   const repaint = () => {
     repaintQueued = false;
     if (settled || conversationId !== state.currentConversationId) return;
@@ -152,7 +153,8 @@ async function send({
     // transcript, so a captured element can be stale by now.
     const live = transcript.querySelector(`.message.assistant.streaming[data-node-id="${nodeId}"]`);
     if (live) {
-      live.innerHTML = renderMarkdown(answer) || '…';
+      if (answer) renderAnswer(live, answer);
+      else live.textContent = '…';
       transcript.scrollTop = transcript.scrollHeight;
     }
   };

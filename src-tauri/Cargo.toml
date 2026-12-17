@@ -28,3 +28,6 @@ tauri-plugin-dialog = "2"
 # Copy, for message text. Write-only and called from Rust: the window is
 # granted no clipboard permissions, so a page can't read what you copied.
 tauri-plugin-clipboard-manager = "2"
+# Links in answers open in the system browser (or mail app). Called from Rust
+# only, after checking the scheme: the window is granted no opener permissions.
+tauri-plugin-opener = "2"

@@ -3,6 +3,7 @@
 
 mod catalog;
 mod generation;
+mod links;
 mod migrate;
 mod model;
 mod providers;
@@ -180,6 +181,19 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
+/// Open a link from an answer in the system browser, or a mailto: link in the
+/// mail app. Only those schemes are opened (see `links::openable`), so the
+/// window needs no opener permission and can't open anything else.
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let url = links::openable(&url)?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// Ask for a folder with the system's own picker, starting in the storage
@@ -611,6 +625,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(links::navigation_guard())
         .manage(WriteLock::new(()))
         .manage(GenerationRegistry::default())
         .invoke_handler(tauri::generate_handler![
@@ -618,6 +634,7 @@ fn main() {
             set_storage_dir,
             pick_folder,
             copy_text,
+            open_link,
             load_settings,
             patch_settings,
             list_conversations,

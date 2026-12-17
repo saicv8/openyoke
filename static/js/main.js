@@ -3,6 +3,7 @@ import './composer.js';
 import './conversations.js';
 import './dialogs.js';
 import './graph.js';
+import './links.js';
 import './models.js';
 import './nodes.js';
 import './pages.js';
