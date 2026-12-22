@@ -130,6 +130,10 @@ pub struct Node {
     pub x: f64,
     #[serde(default)]
     pub y: f64,
+    /// Whether the follow-ups under this node are folded away in the graph.
+    /// Left out of the file when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
 }
 
 impl Node {
@@ -379,6 +383,7 @@ mod tests {
             options: NodeOptions { web_search: true },
             x: 12.5,
             y: -40.0,
+            collapsed: true,
         }
     }
 
@@ -479,6 +484,27 @@ mod tests {
         assert!(matches!(part, Part::Artifact { version: 0, complete: false, .. }));
         let status: NodeStatus = serde_json::from_value(json!({ "kind": "failed" })).unwrap();
         assert_eq!(status, NodeStatus::Failed { error: String::new() });
+    }
+
+    #[test]
+    fn a_folded_node_says_so_and_an_unfolded_one_leaves_it_out() {
+        let unfolded = serde_json::to_value(Node {
+            id: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(unfolded.get("collapsed").is_none(), "{unfolded}");
+        let folded = serde_json::to_value(Node {
+            id: 1,
+            collapsed: true,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(folded["collapsed"], json!(true));
+        let read: Node = serde_json::from_value(json!({ "id": 1, "collapsed": true })).unwrap();
+        assert!(read.collapsed);
+        let old: Node = serde_json::from_value(json!({ "id": 1 })).unwrap();
+        assert!(!old.collapsed);
     }
 
     #[test]
