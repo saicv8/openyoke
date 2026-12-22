@@ -5,8 +5,11 @@ import { loadWebSearch } from './composer.js';
 import { confirmDialog } from './dialogs.js';
 import { statusDiv } from './dom.js';
 import { fitViewport, renderGraph } from './graph.js';
+import { icon } from './icons.js';
+import { closeMenu, openMenu } from './menu.js';
 import { showPage } from './pages.js';
 import { useConversationModel } from './picker.js';
+import { byRecency, groupConversations } from './recents.js';
 import { state } from './state.js';
 import { renderPanel } from './transcript.js';
 import { truncate } from './util.js';
@@ -38,43 +41,196 @@ export async function loadConversations() {
   }
 }
 
-/// Ids only ever grow, so the highest id is the most recently created.
+/// The conversation to land on when none is chosen: the last one updated.
 function newestConversation() {
-  return state.conversations.reduce((newest, c) => (!newest || c.id > newest.id ? c : newest), null);
+  return [...state.conversations].sort(byRecency)[0] || null;
+}
+
+// The day the list was last grouped for. Overnight, "Today" goes stale.
+let groupedOn = '';
+// The row being renamed, if any: { id, input }. The input outlives a
+// re-render, so an answer finishing meanwhile doesn't lose what's typed.
+let renaming = null;
+let rendering = false;
+// The conversation whose menu is open, if any.
+let menuFor = null;
+
+/// Whether a title is being edited, so Esc cancels that rather than stopping
+/// an answer (nodes.js).
+export function renamingConversation() {
+  return renaming !== null;
 }
 
 export function renderConversationList() {
-  conversationList.innerHTML = '';
-  // Newest first (ids are monotonic, so highest id = most recently created).
-  const ordered = [...state.conversations].sort((a, b) => b.id - a.id);
-  ordered.forEach((conversation) => {
-    const item = document.createElement('div');
-    item.className = 'conversation-item';
-    if (conversation.id === state.currentConversationId) item.classList.add('active');
-    item.addEventListener('click', () => {
-      showPage('chat');
-      openConversation(conversation.id);
-    });
+  // Every row is rebuilt, so note where the focus was and put it back.
+  const focused = document.activeElement;
+  const focusedRow = conversationList.contains(focused) ? focused.closest('.conversation-item') : null;
+  const typing = renaming && focused === renaming.input;
+  const selection = typing && [renaming.input.selectionStart, renaming.input.selectionEnd];
 
-    const title = document.createElement('span');
-    title.className = 'conversation-title';
-    title.textContent = conversation.title;
-
-    const del = document.createElement('button');
-    del.className = 'conversation-delete';
-    del.title = 'Delete conversation';
-    del.innerHTML =
-      '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v4M14 11v4"/></svg>';
-    del.addEventListener('click', (event) => {
-      event.stopPropagation(); // don't open the conversation
-      deleteConversation(conversation.id, conversation.title);
-    });
-
-    item.appendChild(title);
-    item.appendChild(del);
-    conversationList.appendChild(item);
+  // Moving the title field to its new row blurs it; that isn't the user leaving it.
+  rendering = true;
+  const list = document.createDocumentFragment();
+  groupConversations(state.conversations).forEach(({ label, conversations }) => {
+    const section = document.createElement('section');
+    section.className = 'conversation-group';
+    section.setAttribute('aria-label', label);
+    const heading = document.createElement('h3');
+    heading.className = 'sidebar-heading';
+    heading.textContent = label;
+    section.appendChild(heading);
+    conversations.forEach((conversation) => section.appendChild(rowFor(conversation)));
+    list.appendChild(section);
   });
+  conversationList.replaceChildren(list);
+  rendering = false;
+  groupedOn = new Date().toDateString();
+
+  if (typing) {
+    renaming.input.focus({ preventScroll: true });
+    renaming.input.setSelectionRange(...selection);
+  } else if (focusedRow) {
+    const part = focused.classList.contains('conversation-more') ? '.conversation-more' : '.conversation-open';
+    rowPart(Number(focusedRow.dataset.id), part)?.focus({ preventScroll: true });
+  }
   renderChatTitle();
+}
+
+/// The element matching `selector` in a conversation's row.
+function rowPart(id, selector) {
+  return conversationList.querySelector(`.conversation-item[data-id="${id}"] ${selector}`);
+}
+
+function rowFor(conversation) {
+  const { id, title } = conversation;
+  const item = document.createElement('div');
+  item.className = 'conversation-item';
+  item.dataset.id = id;
+  item.classList.toggle('active', id === state.currentConversationId);
+  if (renaming?.id === id) {
+    item.appendChild(renaming.input);
+    return item;
+  }
+
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'conversation-open';
+  open.textContent = title;
+  open.title = title;
+  if (id === state.currentConversationId) open.setAttribute('aria-current', 'true');
+  open.addEventListener('click', () => {
+    showPage('chat');
+    openConversation(id);
+  });
+
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'conversation-more';
+  more.title = 'More';
+  more.setAttribute('aria-label', `More for “${title}”`);
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', String(menuFor === id));
+  more.innerHTML = icon('more');
+  // Before the menu's own "click elsewhere" handler, so a second click on the
+  // button closes the menu instead of closing and reopening it.
+  more.addEventListener('mousedown', (event) => {
+    if (menuFor === id) event.stopPropagation();
+  });
+  more.addEventListener('click', () => {
+    if (menuFor === id) closeMenu();
+    else openRowMenu(more, conversation);
+  });
+
+  item.append(open, more);
+  return item;
+}
+
+function openRowMenu(button, { id, title, starred }) {
+  const items = [
+    { label: starred ? 'Unstar' : 'Star', run: () => setStarred(id, !starred) },
+    { label: 'Rename', run: () => startRename(id) },
+    { label: 'Move to project', soon: 'v0.4' },
+    { label: 'Delete', danger: true, run: () => deleteConversation(id, title) },
+  ];
+  openMenu(button, `Actions for “${title}”`, items, (refocus) => {
+    menuFor = null;
+    // Looked up again: the row may have been re-rendered while it was open.
+    const more = rowPart(id, '.conversation-more');
+    more?.setAttribute('aria-expanded', 'false');
+    if (refocus) more?.focus();
+  });
+  menuFor = id;
+  button.setAttribute('aria-expanded', 'true');
+}
+
+async function setStarred(id, starred) {
+  try {
+    syncConversation(await invoke('update_conversation', { conversationId: id, patch: { starred } }));
+    renderConversationList();
+  } catch (error) {
+    statusDiv.textContent = `Could not ${starred ? 'star' : 'unstar'} conversation: ${error}`;
+  }
+}
+
+// --- Renaming, in the row ---------------------------------------------------
+
+function startRename(id) {
+  const conversation = state.conversations.find((c) => c.id === id);
+  if (!conversation) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'conversation-rename';
+  input.value = conversation.title;
+  input.setAttribute('aria-label', 'Conversation title');
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return; // Enter and Esc belong to the input method
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finishRename(true, true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation(); // Esc also leaves a page (pages.js)
+      finishRename(false, true);
+    }
+  });
+  // Clicking elsewhere keeps what was typed. Switching to another app isn't
+  // leaving the field.
+  input.addEventListener('blur', () => {
+    if (!rendering && document.hasFocus()) finishRename(true, false);
+  });
+  renaming = { id, input };
+  renderConversationList();
+  input.focus();
+  input.select();
+}
+
+/// Close the title field, saving it if `save`. A blank or unchanged title
+/// changes nothing. `refocus` puts the focus back on the row.
+async function finishRename(save, refocus) {
+  if (!renaming) return;
+  const { id, input } = renaming;
+  renaming = null;
+  const conversation = state.conversations.find((c) => c.id === id);
+  const old = conversation?.title;
+  const title = input.value.replace(/\s+/g, ' ').trim();
+  const changed = save && conversation && title && title !== old;
+  if (changed) conversation.title = title; // shown at once, put back if it can't be saved
+  // Only this row is redrawn. Leaving the field by pressing the mouse on
+  // another row would otherwise replace that row before its click arrives.
+  if (conversation) input.closest('.conversation-item')?.replaceWith(rowFor(conversation));
+  renderChatTitle();
+  if (refocus) rowPart(id, '.conversation-open')?.focus();
+  if (!changed) return;
+  try {
+    // From the user, so an automatic title never replaces it.
+    const patch = { title, titleSource: 'user' };
+    syncConversation(await invoke('update_conversation', { conversationId: id, patch }));
+  } catch (error) {
+    const meta = state.conversations.find((c) => c.id === id);
+    if (meta) meta.title = old;
+    renderConversationList();
+    statusDiv.textContent = `Could not rename conversation: ${error}`;
+  }
 }
 
 /// Head the chat with the open conversation's title.
@@ -173,6 +329,15 @@ export function pruneNodes(conversationId, removedIds) {
   removedIds.forEach((id) => state.nodeIndex.delete(id));
 }
 
+/// A question was asked in a conversation, or nodes deleted from it. The backend
+/// has dated it now; do the same here, so it moves up the list.
+export function touchConversation(id) {
+  const meta = state.conversations.find((c) => c.id === id);
+  if (!meta) return;
+  meta.updatedAt = Date.now();
+  renderConversationList();
+}
+
 /// Replace a conversation's metadata in the sidebar list (after a rename).
 export function syncConversation(meta) {
   const index = state.conversations.findIndex((c) => c.id === meta.id);
@@ -183,4 +348,9 @@ export function syncConversation(meta) {
 newConversationButton.addEventListener('click', () => {
   showPage('chat');
   createConversation();
+});
+
+// Left open overnight, yesterday's conversations would still say Today.
+window.addEventListener('focus', () => {
+  if (groupedOn && groupedOn !== new Date().toDateString()) renderConversationList();
 });

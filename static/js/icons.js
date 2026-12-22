@@ -10,6 +10,7 @@ const ICONS = {
   edit: '<path d="M10.8 2.7 13.3 5.2 6 12.5H3.5V10z" />',
   prev: '<path d="M10 3.5 5.5 8l4.5 4.5" />',
   next: '<path d="M6 3.5 10.5 8 6 12.5" />',
+  more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.2" />',
   image: '<rect x="2.5" y="3" width="11" height="10" rx="1.5" /><circle cx="6" cy="6.5" r="1" /><path d="m2.5 11 3.5-3.5 3 3 1.5-1.5 3 3" />',
 };
 
