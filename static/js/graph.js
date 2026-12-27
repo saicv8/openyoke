@@ -243,6 +243,14 @@ export function followActiveNode(previous) {
   if (moved) bringIntoView(id);
 }
 
+/// Show the active node's card wherever the canvas was left: unfold what hides
+/// it, and pan to it.
+export function revealActiveNode() {
+  if (state.activeLeaf == null) return;
+  unfoldTo(state.activeLeaf);
+  bringIntoView(state.activeLeaf);
+}
+
 let glideTimer = null;
 
 /// Move the view smoothly (instantly with reduced motion: see styles.css).

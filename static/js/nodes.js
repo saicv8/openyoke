@@ -27,6 +27,7 @@ import { menuOpen } from './menu.js';
 import { currentPage } from './pages.js';
 import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
+import { searchOpen } from './search.js';
 import { state } from './state.js';
 import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
 
@@ -389,13 +390,13 @@ nodeForm.addEventListener('submit', (event) => {
   else askNext(nodePrompt.value);
 });
 // Esc stops an answer, unless a dialog, another page, the model picker, a
-// conversation's menu or its title field is open: then Esc closes that
-// (pages.js, picker.js, menu.js, conversations.js). Listening on window
+// conversation's menu or its title field, or the search palette is open: then
+// Esc closes that (pages.js, picker.js, menu.js, conversations.js, search.js). Listening on window
 // in the capture phase runs this first, while the dialog is still there to see.
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !state.generating) return;
   if (confirmOpen() || currentPage() !== 'chat' || pickerOpen()) return;
-  if (menuOpen() || renamingConversation()) return;
+  if (menuOpen() || renamingConversation() || searchOpen()) return;
   event.preventDefault();
   stopGenerating();
 }, true);

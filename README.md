@@ -211,6 +211,8 @@ on; the graph beside it shows the whole tree, with that node highlighted.
   over the chat instead; open it from the button at the top right of the chat.
 - **Delete:** remove the node you're on and everything after it with the trash icon
   in the graph pane's toolbar.
+- **Search everything:** press **⌘K** (**Ctrl+K** on Windows and Linux) to search every
+  title, question and answer. Opening a result takes you to that exact spot in its graph.
 - **Find your way back:** the sidebar lists conversations by when you last used them
   (Today, Yesterday, and so on), with starred ones at the top. Hover one and click
   **⋯** to star, rename or delete it. A new conversation is titled by the model that

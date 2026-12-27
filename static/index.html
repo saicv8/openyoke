@@ -32,18 +32,19 @@
               </svg>
               New chat
             </button>
-            <!-- Search (#49) and Projects (v0.4) are placed now so the sidebar
-                 doesn't shuffle when they arrive. -->
-            <button id="nav-search" class="nav-item" type="button" disabled
-              title="Search across conversations is coming in a later update">
+            <!-- Opens the search palette (js/search.js), as ⌘K does. -->
+            <button id="nav-search" class="nav-item" type="button" aria-haspopup="dialog"
+              title="Search every conversation">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
                 stroke-linecap="round" aria-hidden="true">
                 <circle cx="7" cy="7" r="4.2" />
                 <path d="M10.2 10.2 13.5 13.5" />
               </svg>
               Search
-              <span class="nav-soon">Soon</span>
+              <kbd id="search-keys" class="nav-keys">⌘K</kbd>
             </button>
+            <!-- Projects (v0.4) is placed now so the sidebar doesn't shuffle
+                 when it arrives. -->
             <button id="nav-projects" class="nav-item" type="button" disabled
               title="Projects are coming in v0.4">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
@@ -443,6 +444,19 @@
         <div class="modal-actions">
           <button id="storage-save" class="primary">Save &amp; continue</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Search across conversations (js/search.js). -->
+    <div id="search-modal" class="modal-overlay palette-overlay hidden">
+      <div class="palette" role="dialog" aria-modal="true" aria-label="Search conversations">
+        <input id="search-input" class="palette-input" type="text" role="combobox"
+          aria-expanded="true" aria-controls="search-results" aria-autocomplete="list"
+          aria-label="Search conversations" placeholder="Search every conversation…"
+          autocomplete="off" spellcheck="false" />
+        <div id="search-results" class="palette-results" role="listbox"
+          aria-label="Results"></div>
+        <div id="search-note" class="palette-note" role="status"></div>
       </div>
     </div>
 

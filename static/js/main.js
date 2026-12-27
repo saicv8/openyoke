@@ -8,6 +8,7 @@ import './models.js';
 import './nodes.js';
 import './pages.js';
 import './pane.js';
+import './search.js';
 import './settings.js';
 import { boot } from './storage.js';
 import './transcript.js';

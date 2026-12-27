@@ -198,6 +198,12 @@ impl Store {
         Ok(conversation)
     }
 
+    /// Every conversation that can be read, one at a time. The ones that can't
+    /// are left out: `list` reports those.
+    pub fn read_all(&self) -> Result<impl Iterator<Item = Conversation> + '_, String> {
+        Ok(self.file_ids()?.into_iter().filter_map(|id| self.get(id).ok()))
+    }
+
     pub fn exists(&self, id: u64) -> bool {
         self.conversation_path(id).exists()
     }
