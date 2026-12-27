@@ -8,9 +8,6 @@ export const state = {
   // only the open conversation's are loaded, into nodeIndex below.
   conversations: [],
 
-  // Said once after boot, e.g. that an old storage folder was upgraded.
-  storageNotice: '',
-
   // --- Settings and models ---
   // The last model chosen in the picker, which new conversations start with.
   savedDefaultModel: '',
@@ -19,8 +16,6 @@ export const state = {
   model: '',
   // Every provider's models, as `list_all_models` sent them.
   modelGroups: [],
-  // Set when the saved model is missing at load; surfaced after boot finishes.
-  modelWarning: '',
   // The composer's Web toggle, as the open conversation saved it. Off by
   // default: nothing goes to a search engine unless asked (VISION principle 1).
   webSearchOn: false,

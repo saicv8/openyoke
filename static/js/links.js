@@ -3,8 +3,8 @@
 // never follows a link, so no web page can load where the backend is
 // reachable.
 import { invoke } from './api.js';
-import { statusDiv } from './dom.js';
 import { SAFE_LINK_SCHEME } from './markdown.js';
+import { toastError } from './toast.js';
 
 function follow(event) {
   const link = event.target.closest?.('a[href]');
@@ -15,7 +15,7 @@ function follow(event) {
   const url = link.href;
   if (!SAFE_LINK_SCHEME.test(url)) return;
   invoke('open_link', { url }).catch((error) => {
-    statusDiv.textContent = `Could not open the link: ${error}`;
+    toastError(`Could not open the link: ${error}`);
   });
 }
 

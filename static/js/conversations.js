@@ -3,7 +3,6 @@
 import { invoke } from './api.js';
 import { loadWebSearch } from './composer.js';
 import { confirmDialog } from './dialogs.js';
-import { statusDiv } from './dom.js';
 import { fitViewport, renderGraph } from './graph.js';
 import { icon } from './icons.js';
 import { closeMenu, openMenu } from './menu.js';
@@ -11,6 +10,7 @@ import { showPage } from './pages.js';
 import { useConversationModel } from './picker.js';
 import { byRecency, groupConversations } from './recents.js';
 import { state } from './state.js';
+import { toastError } from './toast.js';
 import { renderPanel } from './transcript.js';
 import { truncate } from './util.js';
 
@@ -30,14 +30,14 @@ export async function loadConversations() {
     const newest = newestConversation();
     if (newest) await openConversation(newest.id);
     else await createConversation();
-    // Said last so nothing above overwrites it: a file that can't be read is
-    // left untouched on disk, and the user should know it's there.
+    // A file that can't be read is left untouched on disk, and the user
+    // should know it's there.
     if (listing.unreadable.length) {
       const files = listing.unreadable.map((u) => u.error).join(' · ');
-      statusDiv.textContent = `Couldn't read ${listing.unreadable.length} conversation file(s), left as they are: ${files}`;
+      toastError(`Couldn't read ${listing.unreadable.length} conversation file(s), left as they are: ${files}`);
     }
   } catch (error) {
-    statusDiv.textContent = `Could not load conversations: ${error}`;
+    toastError(`Could not load conversations: ${error}`);
   }
 }
 
@@ -168,7 +168,7 @@ async function setStarred(id, starred) {
     syncConversation(await invoke('update_conversation', { conversationId: id, patch: { starred } }));
     renderConversationList();
   } catch (error) {
-    statusDiv.textContent = `Could not ${starred ? 'star' : 'unstar'} conversation: ${error}`;
+    toastError(`Could not ${starred ? 'star' : 'unstar'} conversation: ${error}`);
   }
 }
 
@@ -232,7 +232,7 @@ async function finishRename(save, refocus) {
     const meta = state.conversations.find((c) => c.id === id);
     if (meta) meta.title = old;
     renderConversationList();
-    statusDiv.textContent = `Could not rename conversation: ${error}`;
+    toastError(`Could not rename conversation: ${error}`);
   }
 }
 
@@ -259,9 +259,8 @@ async function deleteConversation(id, title) {
     } else {
       renderConversationList();
     }
-    statusDiv.textContent = `Deleted "${title}".`;
   } catch (error) {
-    statusDiv.textContent = `Could not delete conversation: ${error}`;
+    toastError(`Could not delete conversation: ${error}`);
   }
 }
 
@@ -270,10 +269,9 @@ export async function createConversation() {
     const conversation = await invoke('create_conversation', { title: 'New conversation' });
     state.conversations.push(metadataOf(conversation));
     await openConversation(conversation.id, conversation);
-    statusDiv.textContent = `Conversation ${conversation.id} created.`;
     return conversation;
   } catch (error) {
-    statusDiv.textContent = `Could not create conversation: ${error}`;
+    toastError(`Could not create conversation: ${error}`);
     return null;
   }
 }
@@ -306,7 +304,7 @@ export async function openConversation(id, loaded = null) {
       conversation = await invoke('get_conversation', { conversationId: id });
     } catch (error) {
       // Leave the conversation that's on screen where it is.
-      if (request === openRequest) statusDiv.textContent = `Could not open conversation: ${error}`;
+      if (request === openRequest) toastError(`Could not open conversation: ${error}`);
       return false;
     }
   }

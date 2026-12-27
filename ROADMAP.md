@@ -100,7 +100,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 - ✅ Messages: user bubbles, serif assistant prose, hover actions (Copy, Retry ▾, Edit, Branch), `‹ 2/3 ›` sibling switcher, source chips.
 - ✅ Markdown stack: nested lists, blockquotes, task lists, tables, syntax-highlighted code with Copy, and maths — all under the existing CSP. Links open in the system browser; images are shown as links, never loaded.
 - ✅ Graph pane: active path highlighted, auto-pan to the current node, **Fit**, **Tidy** auto-layout, collapse / expand a subtree.
-- 📋 Settings and Models become full pages; toasts replace the status line; Ollama connection indicator.
+- ✅ Settings and Models become full pages; toasts replace the status line; Ollama connection indicator.
 - ✅ Web search defaults to **off** (principle 1), remembered per conversation.
 - 📋 Keyboard and accessibility: keyboard navigation between nodes, visible focus states, a shortcut cheat-sheet, screen-reader labels for canvas nodes and streaming regions, and a contrast audit of both themes.
 

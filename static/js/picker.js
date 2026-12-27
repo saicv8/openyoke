@@ -7,10 +7,11 @@
 // which is what a new conversation starts with.
 import { invoke } from './api.js';
 import { formatTokens } from './capabilities.js';
-import { nodePrompt, statusDiv } from './dom.js';
+import { nodePrompt } from './dom.js';
 import { allModels, filterGroups, findModel, refOf, resolveModel, whereLabel } from './modellist.js';
 import { showPage } from './pages.js';
 import { state } from './state.js';
+import { dismissToast, toast, toastError } from './toast.js';
 
 const picker = document.getElementById('model-picker');
 const button = document.getElementById('model-button');
@@ -31,35 +32,34 @@ let active = -1; // which of them the arrow keys are on
 // --- Which model ---------------------------------------------------------------
 
 /// Use the model `resolveModel` settles on, and say so if it isn't the one
-/// wanted. Returns that note, or '' when there's nothing to say.
+/// wanted.
 function settle() {
   const { ref, missing } = resolveModel(state.modelGroups, wanted, state.savedDefaultModel);
   state.model = ref;
   renderButton();
   if (isOpen()) renderList();
-  let note = '';
   if (missing && ref) {
-    note =
+    const note =
       missing === wanted
         ? `This conversation used ${missing}, which isn't available now. Using ${ref} instead.`
         : `${missing} isn't available now. Using ${ref} instead.`;
+    toast(note, { kind: 'notice', key: 'model' });
+  } else {
+    dismissToast('model');
   }
-  state.modelWarning = note;
-  return note;
 }
 
-/// The models just listed. Returns a note if the model in use had to change.
+/// The models just listed.
 export function setModelGroups(groups) {
   state.modelGroups = groups;
-  return settle();
+  settle();
 }
 
 /// Show the model a conversation was using, or the last one chosen if it
 /// hasn't used one yet.
 export function useConversationModel(model) {
   wanted = model || '';
-  const note = settle();
-  if (note) statusDiv.textContent = note;
+  settle();
 }
 
 /// A question from the composer was asked with `ref`, which the backend has
@@ -79,7 +79,7 @@ function choose(ref) {
   state.savedDefaultModel = ref;
   settle();
   invoke('patch_settings', { patch: { default_model: ref } }).catch((error) => {
-    statusDiv.textContent = `Could not save the model choice: ${error}`;
+    toastError(`Could not save the model choice: ${error}`);
   });
   const conversationId = state.currentConversationId;
   if (conversationId == null) return;

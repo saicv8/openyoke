@@ -69,7 +69,6 @@
           </div>
 
           <div class="sidebar-foot">
-            <div id="status" class="status" role="status">Ready to connect.</div>
             <div class="foot-row">
               <!-- Whether Ollama answered the last model listing (js/models.js). -->
               <span id="ollama-status" class="ollama-status" data-state="checking"
@@ -183,6 +182,8 @@
                 </span>
               </div>
             </form>
+            <!-- A new chat's suggestions, filled in by js/composer.js. -->
+            <div id="starters" class="starters" role="group" aria-label="Suggestions"></div>
           </div>
 
           <div id="pane-resizer" class="pane-resizer" role="separator" tabindex="0"
@@ -471,6 +472,9 @@
         </div>
       </div>
     </div>
+
+    <!-- Messages (js/toast.js). Polite: errors say so themselves. -->
+    <div id="toasts" class="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 
     <script type="module" src="js/main.js"></script>
   </body>

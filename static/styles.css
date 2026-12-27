@@ -361,13 +361,6 @@ body {
   border-top: 1px solid var(--border);
 }
 
-.status {
-  margin: 0 var(--space-2) var(--space-2);
-  font-size: var(--fs-sm);
-  color: var(--text-faint);
-  line-height: 1.4;
-}
-
 .foot-row {
   display: flex;
   align-items: center;
@@ -2694,4 +2687,137 @@ progress::-webkit-progress-value {
 }
 .palette-note:empty {
   display: none;
+}
+
+/* --- A new chat ----------------------------------------------------------- */
+
+/* Logo, greeting, composer and suggestions, centred together. */
+.starters {
+  display: none;
+}
+.chat-area.empty .chat-scroll {
+  flex: 0 1 auto;
+  margin-top: auto;
+  padding-bottom: var(--space-5);
+}
+.chat-area.empty .composer {
+  flex-shrink: 0;
+  margin-bottom: 0;
+}
+.chat-area.empty .starters {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: var(--space-4) var(--space-5) auto;
+  /* Sits a little above the middle, where the eye expects it. */
+  padding-bottom: 8vh;
+}
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+.welcome img {
+  border-radius: var(--radius-lg);
+}
+.welcome-words {
+  margin: 0;
+  font-family: var(--font-prose);
+  font-size: calc(26px * var(--font-scale));
+  line-height: 1.25;
+}
+.starter {
+  padding: 6px var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.starter:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* --- Toasts (js/toast.js) ------------------------------------------------- */
+
+/* Top centre of the window, over everything: clear of the composer, and an
+   error behind a dialog would be missed. */
+.toasts {
+  position: fixed;
+  top: calc(var(--head-h) + var(--space-2));
+  left: 50%;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(480px, calc(100% - 2 * var(--space-5)));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-in 0.16s ease;
+}
+.toast.error {
+  border-color: var(--danger);
+}
+.toast-words {
+  max-height: 30vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.toast-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 3px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+.toast-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.toast-close svg {
+  width: 13px;
+  height: 13px;
+}
+.toast-spinner {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-full);
+  animation: toast-spin 0.8s linear infinite;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+@keyframes toast-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .toast-spinner {
+    animation: none;
+  }
 }

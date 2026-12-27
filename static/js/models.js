@@ -4,11 +4,11 @@
 import { Channel, invoke } from './api.js';
 import { capabilityLabels } from './capabilities.js';
 import { confirmDialog } from './dialogs.js';
-import { statusDiv } from './dom.js';
 import { onPage } from './pages.js';
 import { setModelGroups } from './picker.js';
 import { baseUrl } from './settings.js';
 import { state } from './state.js';
+import { dismissToast, toast, toastError } from './toast.js';
 
 const ollamaStatus = document.getElementById('ollama-status');
 const ollamaState = document.getElementById('ollama-state');
@@ -43,8 +43,6 @@ function showOllama(reachable) {
 }
 
 export async function fetchModels() {
-  statusDiv.textContent = 'Loading models...';
-  state.modelWarning = '';
   try {
     const data = await invoke('list_all_models', { baseUrl: baseUrl() });
     const groups = data.groups || [];
@@ -57,18 +55,17 @@ export async function fetchModels() {
     // The picker keeps the model in use if it's still listed. If not, it
     // falls back to the last one chosen (or the first there is) for now,
     // without forgetting either: Refresh switches back once it returns.
-    const note = setModelGroups(groups);
+    setModelGroups(groups);
     const total = groups.reduce((sum, g) => sum + ((g.models && g.models.length) || 0), 0);
-    const providers = groups.filter((g) => g.models && g.models.length).length;
-    if (!total) {
-      statusDiv.textContent = 'No models. Start Ollama or add an API key, then Refresh.';
-    } else if (note) {
-      statusDiv.textContent = note;
-    } else {
-      statusDiv.textContent = `Loaded ${total} models across ${providers} provider(s).`;
+    if (total) dismissToast('models');
+    else {
+      toast('No models. Start Ollama, or add an API key in Settings → Providers, then refresh Models.', {
+        kind: 'notice',
+        key: 'models',
+      });
     }
   } catch (error) {
-    statusDiv.textContent = `Could not load models: ${error}`;
+    toastError(`Could not load models: ${error}`, 'models');
     showOllama(false);
   }
 }
@@ -123,11 +120,11 @@ async function deleteModel(name) {
   if (!ok) return;
   try {
     await invoke('delete_model', { baseUrl: baseUrl(), model: name });
-    statusDiv.textContent = `Deleted ${name}.`;
+    toast(`Deleted ${name}.`);
     await renderInstalledModels();
     await renderCatalog();
   } catch (error) {
-    statusDiv.textContent = `Could not delete ${name}: ${error}`;
+    toastError(`Could not delete ${name}: ${error}`);
   }
 }
 
@@ -157,9 +154,11 @@ async function pullModel(model) {
     showPullProgress(`${model} downloaded.`, 100);
     await renderInstalledModels();
     await renderCatalog();
-    statusDiv.textContent = `Downloaded ${model}.`;
+    toast(`Downloaded ${model}.`);
   } catch (error) {
     showPullProgress(`Error: ${error}`, null);
+    // A download takes a while, so they may well be on another page by now.
+    toastError(`Could not download ${model}: ${error}`);
   }
 }
 
