@@ -16,7 +16,7 @@ mod tree;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 type WriteLock = Mutex<()>;
 
 use generation::{Generation, GenerationRegistry, Job, Runner, UiEvent};
-use model::{Conversation, ConversationMeta, ConversationPatch, Node};
+use model::{Conversation, ConversationMeta, ConversationPatch, Node, NodeStatus, TitleSource};
 use providers::ollama::{self, PullProgress};
 use providers::{ChatRequest, Message, Provider};
 use storage::{write_atomic, StorageStatus};
@@ -65,6 +65,14 @@ struct Settings {
     /// Applied to every model. Empty = use the built-in DEFAULT_SYSTEM.
     #[serde(default)]
     system_prompt: String,
+    /// Have the chat's model title a new conversation after its first answer.
+    /// Off keeps the start of the first question as the title.
+    #[serde(default = "on")]
+    generate_titles: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -78,6 +86,7 @@ impl Default for Settings {
             anthropic_key: String::new(),
             google_key: String::new(),
             system_prompt: String::new(),
+            generate_titles: true,
         }
     }
 }
@@ -97,6 +106,7 @@ struct SettingsPatch {
     anthropic_key: Option<String>,
     google_key: Option<String>,
     system_prompt: Option<String>,
+    generate_titles: Option<bool>,
 }
 
 impl SettingsPatch {
@@ -115,6 +125,9 @@ impl SettingsPatch {
             if let Some(value) = value {
                 *field = value;
             }
+        }
+        if let Some(generate_titles) = self.generate_titles {
+            settings.generate_titles = generate_titles;
         }
     }
 }
@@ -402,6 +415,120 @@ fn sanitize_query(raw: &str) -> Option<String> {
     Some(words.join(" "))
 }
 
+const TITLE_SYSTEM: &str = "You name conversations. Given a question and the start of its answer, \
+reply with ONLY a title for the conversation: 3 to 6 words, in the language of the question, \
+saying what it is about. No quotes, no prefix, no full stop, no explanation.";
+
+/// How much of the first question and answer the model is shown: the subject
+/// is clear from the start, and a local model reads slowly.
+const TITLE_CONTEXT: usize = 1200;
+const TITLE_MAX_CHARS: usize = 60;
+/// A title is a nicety. A model that can't write one in this long is stopped.
+const TITLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The node a conversation is titled from, if it should be titled now: it has
+/// an answer that finished, and the user hasn't named the conversation.
+fn node_to_title(conversation: &Conversation) -> Option<&Node> {
+    if conversation.meta.title_source == TitleSource::User {
+        return None;
+    }
+    conversation
+        .nodes
+        .iter()
+        .filter(|node| node.status == NodeStatus::Complete && !node.answer.trim().is_empty())
+        .min_by_key(|node| (node.created_at, node.id))
+}
+
+fn title_prompt(question: &str, answer: &str) -> String {
+    let start = |text: &str| text.chars().take(TITLE_CONTEXT).collect::<String>();
+    format!("Question:\n{}\n\nAnswer:\n{}\n\nTitle:", start(question), start(answer))
+}
+
+/// Title a conversation with the model that answered its first question: the
+/// question already went there, so nothing goes anywhere new. Best-effort, like
+/// `build_search_query`: None leaves the title as it is, because titles are
+/// turned off, the user has chosen one, or the model gave nothing usable.
+#[tauri::command]
+async fn generate_title(
+    app: AppHandle,
+    write_lock: State<'_, WriteLock>,
+    base_url: String,
+    conversation_id: u64,
+) -> Result<Option<ConversationMeta>, String> {
+    let settings = Settings { base_url, ..read_settings(&app)? };
+    if !settings.generate_titles {
+        return Ok(None);
+    }
+    let (model, prompt) = {
+        let _guard = lock(&write_lock)?;
+        let conversation = open_store(&app)?.get(conversation_id)?;
+        let Some(node) = node_to_title(&conversation) else {
+            return Ok(None);
+        };
+        (node.model.clone(), title_prompt(&node.question, &node.answer))
+    };
+
+    let cancel = CancellationToken::new();
+    let messages = vec![Message::user(&prompt)];
+    let reply = tokio::time::timeout(TITLE_TIMEOUT, complete(&settings, &model, TITLE_SYSTEM, messages, &cancel));
+    let raw = match reply.await {
+        Ok(Ok(text)) => text,
+        Ok(Err(e)) => {
+            eprintln!("title: {model} couldn't write one ({e})");
+            return Ok(None);
+        }
+        Err(_) => {
+            eprintln!("title: {model} took too long to write one");
+            return Ok(None);
+        }
+    };
+    let Some(title) = sanitize_title(&raw) else {
+        return Ok(None);
+    };
+
+    // Read again: the user may have renamed or deleted it meanwhile.
+    let _guard = lock(&write_lock)?;
+    let store = open_store(&app)?;
+    let mut conversation = store.get(conversation_id)?;
+    if conversation.meta.title_source == TitleSource::User {
+        return Ok(None);
+    }
+    conversation.meta.title = title;
+    store.save(&mut conversation)?;
+    Ok(Some(conversation.meta))
+}
+
+/// A usable title from a model's reply, or `None`. Models wrap titles in
+/// quotes or Markdown, label them, and add commentary, so take the first line
+/// with anything in it and strip the decoration.
+fn sanitize_title(raw: &str) -> Option<String> {
+    let body = match raw.rfind("</think>") {
+        Some(end) => &raw[end + "</think>".len()..],
+        // Still thinking when it stopped: there's no title in there.
+        None if raw.contains("<think>") => return None,
+        None => raw,
+    };
+    let decoration = |c: char| c.is_whitespace() || "\"'`“”‘’«»*_#".contains(c);
+    let title = body.lines().find_map(|line| {
+        let mut line = line.trim_matches(decoration);
+        for label in ["title:", "conversation title:"] {
+            if line.get(..label.len()).is_some_and(|start| start.eq_ignore_ascii_case(label)) {
+                line = line[label.len()..].trim_matches(decoration);
+            }
+        }
+        let line = line.trim_end_matches('.').trim_matches(decoration);
+        (!line.is_empty()).then(|| line.split_whitespace().collect::<Vec<_>>().join(" "))
+    })?;
+    if title.chars().count() <= TITLE_MAX_CHARS {
+        return Some(title);
+    }
+    // Cut between words where there's a space to cut at.
+    let cut: String = title.chars().take(TITLE_MAX_CHARS).collect();
+    let splits_word = !title[cut.len()..].starts_with(' ');
+    let end = if splits_word { cut.rfind(' ').unwrap_or(cut.len()) } else { cut.len() };
+    Some(cut[..end].trim_end().to_string())
+}
+
 /// Ask a question: a new node under `request.parentId` (none starts a new
 /// thread), or an unfinished one asked again (`request.retryOf`). The node is
 /// saved before anything is sent to the model and the answer is saved as it
@@ -660,6 +787,7 @@ fn main() {
             update_conversation,
             send_message,
             cancel_generation,
+            generate_title,
             update_node_position,
             update_layout,
             delete_node,
@@ -688,6 +816,7 @@ mod tests {
             anthropic_key: "sk-ant".into(),
             google_key: "goog".into(),
             system_prompt: "be terse".into(),
+            generate_titles: false,
         }
     }
 
@@ -713,6 +842,7 @@ mod tests {
         assert_eq!(rewritten.anthropic_key, "sk-ant");
         assert_eq!(rewritten.google_key, "goog");
         assert_eq!(rewritten.system_prompt, "be terse");
+        assert!(!rewritten.generate_titles);
     }
 
     /// A settings.json written before `default_model` existed must still load.
@@ -722,6 +852,96 @@ mod tests {
         let settings: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(settings.default_model, "");
         assert!(settings.anthropic_key.is_empty());
+        assert!(settings.generate_titles, "on unless turned off");
+    }
+
+    #[test]
+    fn a_patch_turns_generated_titles_off() {
+        let mut settings = Settings::default();
+        serde_json::from_value::<SettingsPatch>(json!({ "generate_titles": false })).unwrap().apply(&mut settings);
+        assert!(!settings.generate_titles);
+    }
+
+    #[test]
+    fn sanitize_title_takes_a_bare_title() {
+        assert_eq!(sanitize_title("Moons of Jupiter").unwrap(), "Moons of Jupiter");
+        assert_eq!(sanitize_title("Les lunes de Jupiter\n").unwrap(), "Les lunes de Jupiter");
+    }
+
+    #[test]
+    fn sanitize_title_strips_decoration() {
+        for raw in [
+            "\"Moons of Jupiter\"",
+            "“Moons of Jupiter”",
+            "Title: Moons of Jupiter",
+            "**Title:** \"Moons of Jupiter\"",
+            "# Moons  of Jupiter",
+            "Moons of Jupiter.",
+            "\n\n`Moons of Jupiter`\n\nThis title says what it is about.",
+        ] {
+            assert_eq!(sanitize_title(raw).as_deref(), Some("Moons of Jupiter"), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_title_drops_the_reasoning() {
+        assert_eq!(
+            sanitize_title("<think>\nThey ask about moons.\n</think>\n\nMoons of Jupiter").unwrap(),
+            "Moons of Jupiter"
+        );
+        assert!(sanitize_title("<think>\nThey ask about").is_none(), "cut off while thinking");
+    }
+
+    #[test]
+    fn sanitize_title_keeps_at_most_60_characters() {
+        let long = sanitize_title(&"word ".repeat(30)).unwrap();
+        assert!(long.chars().count() <= 60 && long.ends_with("word"), "{long:?} is cut between words");
+        // Counted in characters, not bytes, and safe where there's no space.
+        assert_eq!(sanitize_title(&"月".repeat(80)).unwrap().chars().count(), 60);
+        let exact = format!("{} b", "a".repeat(60));
+        assert_eq!(sanitize_title(&exact).unwrap(), "a".repeat(60));
+    }
+
+    #[test]
+    fn sanitize_title_rejects_junk() {
+        for raw in ["", "  \n ", "\"\"", "Title:", "***"] {
+            assert!(sanitize_title(raw).is_none(), "{raw:?}");
+        }
+    }
+
+    /// Run with `OPENYOKE_TITLE_MODEL=ollama:llama3.1:8b`, or any installed model.
+    #[tokio::test]
+    #[ignore = "requires Ollama"]
+    async fn a_local_model_writes_a_usable_title() {
+        let model = std::env::var("OPENYOKE_TITLE_MODEL").expect("set OPENYOKE_TITLE_MODEL");
+        for (question, answer) in [
+            ("why does my sourdough collapse when i bake it??", "Usually it is over-proofed: the gluten weakens and can't hold the gas."),
+            ("Explain Rust lifetimes like I'm new to it", "A lifetime is how long a reference stays valid. The compiler checks it."),
+            ("¿Cuántas lunas tiene Júpiter?", "Júpiter tiene 95 lunas reconocidas."),
+        ] {
+            let messages = vec![Message::user(&title_prompt(question, answer))];
+            let raw = complete(&Settings::default(), &model, TITLE_SYSTEM, messages, &CancellationToken::new())
+                .await
+                .unwrap();
+            let title = sanitize_title(&raw).expect("a title");
+            println!("{question} -> {raw:?} -> {title}");
+            assert!(title.split_whitespace().count() <= 10, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_conversation_is_titled_from_its_first_finished_answer() {
+        let mut conversation = Conversation::new(ConversationMeta { id: 1, ..Default::default() });
+        assert!(node_to_title(&conversation).is_none(), "nothing asked yet");
+        let mut failed = node_with(1, None);
+        failed.status = NodeStatus::Failed { error: "no".into() };
+        generation::add_node(&mut conversation, failed);
+        assert!(node_to_title(&conversation).is_none(), "no answer to go on");
+        generation::add_node(&mut conversation, node_with(2, None));
+        generation::add_node(&mut conversation, node_with(3, Some(2)));
+        assert_eq!(node_to_title(&conversation).unwrap().id, 2);
+        conversation.meta.title_source = TitleSource::User;
+        assert!(node_to_title(&conversation).is_none(), "the user's title stays");
     }
 
     #[test]

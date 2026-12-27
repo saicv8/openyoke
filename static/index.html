@@ -301,6 +301,13 @@
                   <span>System prompt — applied to every model; blank uses the built-in default</span>
                   <textarea id="system-prompt" rows="6" placeholder="You are a helpful, knowledgeable assistant. Give clear, thorough, well-structured answers…"></textarea>
                 </label>
+                <label class="field">
+                  <span>Generate titles — name a new conversation after its first answer</span>
+                  <select id="generate-titles">
+                    <option value="on">With the chat's model</option>
+                    <option value="off">Off (use the start of the question)</option>
+                  </select>
+                </label>
               </section>
 
               <section class="settings-section" data-section="appearance" aria-labelledby="settings-appearance" hidden>

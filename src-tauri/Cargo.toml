@@ -20,7 +20,7 @@ futures-util = "0.3"
 regex = "1"
 # Stopping a stream mid-reply: `select!` races each read against a
 # cancellation token. Tauri already runs on tokio.
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
 tokio-util = "0.7"
 # The system's own folder picker, for choosing the storage folder. Called from
 # Rust only: the window is granted no dialog permissions.

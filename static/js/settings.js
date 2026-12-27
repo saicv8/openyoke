@@ -12,6 +12,7 @@ const openaiKeyInput = document.getElementById('openai-key');
 const openaiBaseInput = document.getElementById('openai-base');
 const googleKeyInput = document.getElementById('google-key');
 const systemPromptInput = document.getElementById('system-prompt');
+const generateTitlesSelect = document.getElementById('generate-titles');
 
 // --- Sections ---------------------------------------------------------------
 // One section at a time, picked from the list down the side.
@@ -62,6 +63,7 @@ export async function loadSettings() {
     openaiBaseInput.value = settings.openai_base_url || '';
     googleKeyInput.value = settings.google_key || '';
     systemPromptInput.value = settings.system_prompt || '';
+    generateTitlesSelect.value = settings.generate_titles === false ? 'off' : 'on';
     state.savedDefaultModel = settings.default_model || '';
   } catch (error) {
     statusDiv.textContent = `Could not load settings: ${error}`;
@@ -91,6 +93,7 @@ async function persistSettings({ reloadModels = false, reloadCatalog = false } =
         anthropic_key: anthropicKeyInput.value.trim(),
         google_key: googleKeyInput.value.trim(),
         system_prompt: systemPromptInput.value.trim(),
+        generate_titles: generateTitlesSelect.value === 'on',
       },
     });
     statusDiv.textContent = 'Settings saved.';
@@ -129,6 +132,7 @@ function flushAutosave() {
   [googleKeyInput, { reloadModels: true }],
   [catalogUrlInput, { reloadCatalog: true }],
   [systemPromptInput, {}],
+  [generateTitlesSelect, {}],
 ].forEach(([input, options]) => {
   input.addEventListener('input', () => scheduleAutosave(options));
   // Leaving the field (or pressing Enter) shouldn't wait out the debounce.
