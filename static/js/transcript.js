@@ -54,6 +54,8 @@ function displayPath(id) {
 function bubble(text, role) {
   const node = document.createElement('div');
   node.className = `message ${role}`;
+  node.setAttribute('role', 'article');
+  node.setAttribute('aria-label', role === 'user' ? 'Your question' : 'Answer');
   // Assistant answers are markdown; render them. User text stays literal.
   if (role === 'assistant' && text) renderAnswer(node, text);
   else node.textContent = text || '(empty)';
@@ -205,6 +207,7 @@ function sourceChips(node) {
   if (!node.citations?.length) return null;
   const row = document.createElement('div');
   row.className = 'msg-sources';
+  row.setAttribute('role', 'group');
   row.setAttribute('aria-label', 'Sources');
   [...node.citations]
     .sort((a, b) => a.n - b.n)
@@ -391,9 +394,10 @@ export function renderPanel(scroll = 'question') {
     const streaming = n.status?.kind === 'streaming';
     if (n.answer || streaming || !statusText(n.status)) {
       const answer = bubble(n.answer, 'assistant');
+      answer.dataset.nodeId = String(n.id);
       if (streaming) {
         answer.classList.add('streaming');
-        answer.dataset.nodeId = String(n.id);
+        answer.setAttribute('aria-busy', 'true');
         if (!n.answer) answer.textContent = '…';
       }
       transcript.appendChild(answer);

@@ -1,6 +1,7 @@
 // The storage gate (a folder is required before anything else loads) and boot.
 import { invoke } from './api.js';
 import { loadConversations } from './conversations.js';
+import { closeModal, openModal } from './dialogs.js';
 import { fetchModels } from './models.js';
 import { loadSettings } from './settings.js';
 import { toast, toastError } from './toast.js';
@@ -24,12 +25,11 @@ const storageBrowseButton = document.getElementById('storage-browse');
 function showStorageModal(status) {
   storageInput.value = status.path || '';
   storageError.textContent = status.message || '';
-  storageModal.classList.remove('hidden');
-  storageInput.focus();
+  openModal(storageModal, storageInput);
 }
 
 function hideStorageModal() {
-  storageModal.classList.add('hidden');
+  closeModal(storageModal);
 }
 
 async function saveStorageDir() {

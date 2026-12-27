@@ -1,12 +1,14 @@
 // The graph canvas: cards, curved edges, pan/zoom, dragging nodes, the
 // active path, folding subtrees away, and Tidy.
 import { invoke } from './api.js';
-import { nodePrompt } from './dom.js';
+import { nodeDelete, nodePrompt } from './dom.js';
+import { nodeLabel } from './node-label.js';
+import { currentPage } from './pages.js';
 import { state } from './state.js';
 import { tidyLayout } from './tidy.js';
 import { toastError } from './toast.js';
 import { selectNode, startNewThread } from './transcript.js';
-import { childMap, foldedAbove, hiddenIds, pathTo } from './tree.js';
+import { childMap, descendLatest, foldedAbove, hiddenIds, neighbour, pathTo, turnNumber } from './tree.js';
 import { PROVIDERS, splitModel, truncate } from './util.js';
 
 // --- Graph elements ---------------------------------------------------------
@@ -76,6 +78,10 @@ export function addNodeCard(node) {
   const card = document.createElement('div');
   card.className = 'gnode';
   card.dataset.nodeId = String(node.id);
+  // One stop for Tab, and the arrow keys from there (see syncTabStop). The
+  // buttons on it have keys of their own.
+  card.setAttribute('role', 'treeitem');
+  card.tabIndex = -1;
   card.style.left = `${node.x}px`;
   card.style.top = `${node.y}px`;
   if (node.id === state.activeLeaf) card.classList.add('selected');
@@ -92,6 +98,8 @@ export function addNodeCard(node) {
   branch.type = 'button';
   branch.textContent = '+';
   branch.title = 'Branch a new question from here';
+  branch.setAttribute('aria-label', branch.title);
+  branch.tabIndex = -1;
 
   const q = document.createElement('div');
   q.className = 'gnode-q';
@@ -131,10 +139,13 @@ function cardPreview(node) {
 /// asked again). The card stays where it is; its edges are redrawn, because
 /// its height may have changed.
 export function refreshNodeCard(node) {
-  cardById.get(node.id)?.remove();
-  addNodeCard(node);
+  const old = cardById.get(node.id);
+  const focused = old !== undefined && old === document.activeElement;
+  old?.remove();
+  const card = addNodeCard(node);
   redrawEdgesFor(node.id);
   syncFolds();
+  if (focused) card.focus({ preventScroll: true });
 }
 
 /// Show the answer so far on a node's card while it streams.
@@ -230,6 +241,82 @@ export function showActivePath() {
     path.classList.toggle('on-path', on);
     if (on) edgesSvg.appendChild(path); // drawn over the other edges
   });
+  syncTabStop();
+}
+
+// --- The keyboard -------------------------------------------------------------
+
+/// The card Tab lands on: the active one, or the nearest above it that isn't
+/// folded away, or the first question when a new thread is being started.
+function tabStop() {
+  const above = pathTo(state.nodeIndex, state.activeLeaf).filter((id) => !hidden.has(id));
+  return above.at(-1) ?? childMap(state.nodeIndex).get(null)?.[0]?.id ?? null;
+}
+
+function syncTabStop() {
+  const stop = tabStop();
+  cardById.forEach((card, id) => {
+    card.tabIndex = id === stop ? 0 : -1;
+    card.setAttribute('aria-selected', String(id === state.activeLeaf));
+  });
+}
+
+/// Whether the keyboard is on a card.
+export function graphHasFocus() {
+  return Boolean(document.activeElement?.closest?.('.gnode'));
+}
+
+/// Put the keyboard on the active card, or in the composer if there are none.
+export function focusActiveCard() {
+  const card = cardById.get(tabStop());
+  // The canvas moves itself (bringIntoView); the browser mustn't scroll it.
+  if (card) card.focus({ preventScroll: true });
+  else nodePrompt.focus();
+}
+
+/// ⌘J / Ctrl+J: from anywhere on the chat page to the active card, opening
+/// the pane if it's shut, and from a card back to the composer.
+function onJump(event) {
+  const held = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!held || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'j') return;
+  event.preventDefault();
+  if (document.querySelector('.modal-overlay:not(.hidden)') || currentPage() !== 'chat') return;
+  if (graphHasFocus()) {
+    nodePrompt.focus();
+    return;
+  }
+  const open = document.getElementById('pane-open');
+  if (open.getAttribute('aria-expanded') === 'false') open.click();
+  focusActiveCard();
+}
+
+const isMac = /mac/i.test(navigator.platform);
+const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+
+function onCardKey(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (!event.target.classList.contains('gnode')) return;
+  const id = Number(event.target.dataset.nodeId);
+  const arrow = ARROWS[event.key];
+  if (arrow) {
+    const next = neighbour(state.nodeIndex, id, arrow);
+    if (next != null) {
+      selectNode(next);
+      focusActiveCard();
+    }
+  } else if (event.key === 'Enter') {
+    selectNode(descendLatest(state.nodeIndex, id));
+    nodePrompt.focus();
+  } else if (event.key.toLowerCase() === 'b') {
+    selectNode(id);
+    nodePrompt.focus();
+  } else if (event.key === ' ') {
+    if (childMap(state.nodeIndex).has(id)) toggleFold(id);
+  } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    selectNode(id);
+    nodeDelete.click(); // asks first
+  } else return;
+  event.preventDefault();
 }
 
 /// The graph's side of moving to another node: mark it, light its path,
@@ -322,7 +409,16 @@ export function syncFolds() {
   };
   cardById.forEach((card, id) => {
     card.classList.toggle('folded-away', hidden.has(id));
+    const node = state.nodeIndex.get(id);
     const count = countBelow(id, new Set());
+    const turn = turnNumber(state.nodeIndex, id);
+    const beside = children.get(state.nodeIndex.has(node?.parentId) ? node.parentId : null) || [];
+    card.setAttribute('aria-level', String(turn));
+    card.setAttribute('aria-setsize', String(beside.length));
+    card.setAttribute('aria-posinset', String(beside.indexOf(node) + 1));
+    if (node) card.setAttribute('aria-label', nodeLabel(node, { turn, below: count }));
+    if (count) card.setAttribute('aria-expanded', String(!node?.collapsed));
+    else card.removeAttribute('aria-expanded');
     let toggle = card.querySelector('.node-fold');
     if (!count) {
       toggle?.remove();
@@ -333,9 +429,10 @@ export function syncFolds() {
       toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'node-fold';
+      toggle.tabIndex = -1;
       card.appendChild(toggle);
     }
-    const folded = Boolean(state.nodeIndex.get(id)?.collapsed);
+    const folded = Boolean(node?.collapsed);
     const what = count === 1 ? 'the follow-up' : `the ${count} follow-ups`;
     const label = folded ? `Show ${what} folded under this node` : `Fold away ${what} under this node`;
     card.classList.toggle('collapsed', folded);
@@ -347,6 +444,7 @@ export function syncFolds() {
   });
   edgeByChild.forEach((path, childId) => path.classList.toggle('folded-away', hidden.has(childId)));
   controls.classList.toggle('hidden', state.nodeIndex.size === 0);
+  syncTabStop();
 }
 
 function toggleFold(id) {
@@ -620,6 +718,8 @@ viewport.addEventListener('mousedown', onWorldMouseDown);
 window.addEventListener('mousemove', onWindowMouseMove);
 window.addEventListener('mouseup', onWindowMouseUp);
 viewport.addEventListener('wheel', onWheel, { passive: false });
+viewport.addEventListener('keydown', onCardKey);
+document.addEventListener('keydown', onJump);
 viewport.addEventListener('click', (e) => {
   const fold = e.target.closest('.node-fold');
   if (fold) {

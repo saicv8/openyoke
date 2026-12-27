@@ -1,5 +1,6 @@
 // Asking a question (which creates a child of the selected node), stopping
 // the answer, asking one again or edited, and deleting nodes.
+import { announceAnswer, announceEnd, announceStart } from './announce.js';
 import { renderAnswer } from './answer.js';
 import { Channel, invoke } from './api.js';
 import {
@@ -17,6 +18,8 @@ import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import {
   addNodeCard,
   drawEdge,
+  focusActiveCard,
+  graphHasFocus,
   placeChild,
   refreshNodeCard,
   renderGraph,
@@ -28,6 +31,7 @@ import { currentPage } from './pages.js';
 import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
 import { searchOpen } from './search.js';
+import { shortcutsOpen } from './shortcuts.js';
 import { state } from './state.js';
 import { dismissToast, toast, toastError } from './toast.js';
 import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
@@ -120,6 +124,7 @@ async function send({
   const generation = { id: crypto.randomUUID(), stopping: false };
   running = generation;
   setGenerating(true);
+  announceStart();
   if (options.webSearch) toast('Searching the web…', { kind: 'progress', key: 'answer' });
 
   let nodeId = retryOf;
@@ -134,10 +139,16 @@ async function send({
     if (settled) return;
     settled = true;
     showNode(conversationId, node);
-    if (conversationId !== state.currentConversationId) return;
+    if (conversationId !== state.currentConversationId) {
+      announceEnd(node.status);
+      return;
+    }
     // Stay at the tail they were reading if they're still on this node;
     // otherwise don't move their view.
     renderPanel(state.activeLeaf === node.id ? 'bottom' : 'keep');
+    const answerBox = transcript.querySelector(`.message.assistant[data-node-id="${node.id}"]`);
+    if (answerBox) announceAnswer(answerBox, true);
+    announceEnd(node.status);
   };
 
   // Repaint the answer at most once per frame. Markdown renders live, and
@@ -155,8 +166,10 @@ async function send({
     // transcript, so a captured element can be stale by now.
     const live = transcript.querySelector(`.message.assistant.streaming[data-node-id="${nodeId}"]`);
     if (live) {
-      if (answer) renderAnswer(live, answer);
-      else live.textContent = '…';
+      if (answer) {
+        renderAnswer(live, answer);
+        announceAnswer(live);
+      } else live.textContent = '…';
       transcript.scrollTop = transcript.scrollHeight;
     }
   };
@@ -355,6 +368,7 @@ async function deleteSelectedNode() {
 
   const convId = state.currentConversationId;
   const parentId = node.parentId;
+  const fromGraph = graphHasFocus(); // deleted with the keyboard: stay on the graph
   try {
     const result = await invoke('delete_node', { conversationId: convId, nodeId: state.activeLeaf });
     pruneNodes(convId, result.removedIds);
@@ -368,6 +382,7 @@ async function deleteSelectedNode() {
       let next = parentId != null && state.nodeIndex.has(parentId) ? parentId : null;
       if (next == null && state.nodeIndex.size > 0) next = Math.max(...state.nodeIndex.keys());
       selectNode(next);
+      if (fromGraph) focusActiveCard();
     }
   } catch (error) {
     toastError(`Could not delete node: ${error}`);
@@ -380,13 +395,13 @@ nodeForm.addEventListener('submit', (event) => {
   else askNext(nodePrompt.value);
 });
 // Esc stops an answer, unless a dialog, another page, the model picker, a
-// conversation's menu or its title field, or the search palette is open: then
-// Esc closes that (pages.js, picker.js, menu.js, conversations.js, search.js). Listening on window
+// conversation's menu or its title field, the search palette or the list of
+// shortcuts is open: then Esc closes that, in the file each belongs to. Listening on window
 // in the capture phase runs this first, while the dialog is still there to see.
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !state.generating) return;
   if (confirmOpen() || currentPage() !== 'chat' || pickerOpen()) return;
-  if (menuOpen() || renamingConversation() || searchOpen()) return;
+  if (menuOpen() || renamingConversation() || searchOpen() || shortcutsOpen()) return;
   event.preventDefault();
   stopGenerating();
 }, true);

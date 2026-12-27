@@ -74,12 +74,12 @@
   --border-strong: #d6d2c8;
   --control-border: #8e8a80; /* text fields and selects: 3:1 against what's behind them */
   --text: #2b2a27;
-  --text-muted: #6e6b63;
-  --text-faint: #716d65; /* as light as AA allows on the sidebar */
+  --text-muted: #65625a;
+  --text-faint: #6a665e; /* as light as AA allows on a hovered sidebar row */
   /* Jade. */
   --accent: #0f766e;
   --accent-hover: #0b5f58;
-  --accent-soft: #e1ebe6;
+  --accent-soft: #e2ece7;
   --on-accent: #ffffff; /* text drawn on top of --accent */
   --danger: #c0392b;
   --danger-soft: #f9e6e3;
@@ -91,7 +91,7 @@
   --scrollbar-thumb: rgba(43, 42, 39, 0.18);
   --scrollbar-thumb-hover: rgba(43, 42, 39, 0.32);
   --grid-dot: rgba(43, 42, 39, 0.11);
-  --edge: #cfcbc1;
+  --edge: #908c82; /* graph lines: 3:1 on the canvas */
   --hint-bg: rgba(250, 249, 246, 0.85);
   --code-bg: #f0eee8;
   --code-text: #b4234a;
@@ -150,7 +150,7 @@
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
   --grid-dot: rgba(255, 255, 255, 0.09);
-  --edge: #48453f;
+  --edge: #6b6862;
   --hint-bg: rgba(28, 27, 25, 0.85);
   --code-bg: #2e2c29;
   --code-text: #ff9ba8;
@@ -461,6 +461,25 @@ body {
   border: 0;
 }
 
+/* --- Focus ---------------------------------------------------------------- */
+
+/* One ring for everything the keyboard can reach. Text fields show theirs on
+   the border instead (below), and the pane's edge on its line. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Inside the edge where a scrolling or rounded parent would cut it off. */
+.nav-item:focus-visible,
+.conversation-open:focus-visible,
+.conversation-more:focus-visible,
+.menu-item:focus-visible,
+.model-manage:focus-visible,
+.chat-scroll:focus-visible,
+.shortcuts-list:focus-visible {
+  outline-offset: -2px;
+}
+
 /* --- Form controls -------------------------------------------------------- */
 
 input,
@@ -668,6 +687,10 @@ button.danger-solid:hover {
 }
 .menu-item.danger {
   color: var(--danger);
+}
+.menu-item.danger:hover,
+.menu-item.danger:focus {
+  background: var(--danger-soft);
 }
 .menu-item:disabled {
   background: transparent;
@@ -2820,4 +2843,47 @@ progress::-webkit-progress-value {
   .toast-spinner {
     animation: none;
   }
+}
+
+/* --- Keyboard shortcuts (js/shortcuts.js) --------------------------------- */
+
+.shortcuts-list {
+  max-height: 72vh;
+  overflow-y: auto;
+}
+.shortcuts-list h3 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.shortcuts-list h3:first-child {
+  margin-top: 0;
+}
+.shortcuts-list dl {
+  margin: 0;
+}
+.shortcuts-list dl > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 4px 0;
+  font-size: var(--fs-base);
+}
+.shortcuts-list dt {
+  flex: 0 0 108px;
+}
+.shortcuts-list dd {
+  margin: 0;
+}
+.shortcuts-list kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: center;
 }

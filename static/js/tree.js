@@ -114,3 +114,22 @@ export function foldedAbove(nodes, id) {
     .reverse()
     .filter((ancestor) => nodes.get(ancestor).collapsed);
 }
+
+/// Where an arrow key goes from `id` on the graph: up to its parent, down to its
+/// latest follow-up, or left and right along the cards level with it, across
+/// branches and threads. Null where there's nothing that way. Cards that are
+/// folded away are skipped, but going down opens a fold.
+export function neighbour(nodes, id, direction) {
+  const node = nodes.get(id);
+  if (!node) return null;
+  if (direction === 'up') return nodes.has(node.parentId) ? node.parentId : null;
+  const children = childMap(nodes);
+  if (direction === 'down') return children.get(id)?.at(-1)?.id ?? null;
+  const hidden = hiddenIds(nodes, children);
+  const turn = turnNumber(nodes, id);
+  const row = [...nodes.values()]
+    .filter((other) => other.id === id || (!hidden.has(other.id) && turnNumber(nodes, other.id) === turn))
+    .sort((a, b) => a.x - b.x || a.id - b.id);
+  const at = row.findIndex((other) => other.id === id);
+  return row[at + (direction === 'left' ? -1 : 1)]?.id ?? null;
+}

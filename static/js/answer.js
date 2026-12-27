@@ -100,3 +100,9 @@ export function renderAnswer(element, markdown) {
   }
   shown.set(element, { blocks, nodes });
 }
+
+/// The blocks of the answer in `element`, as lists of DOM nodes, in order. All
+/// but the last are finished while it's still being written.
+export function finishedBlocks(element) {
+  return shown.get(element)?.nodes || [];
+}

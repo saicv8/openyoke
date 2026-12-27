@@ -17,6 +17,22 @@ function tokens(selector) {
   return Object.fromEntries(found.map(([, name, hex]) => [name, hex.toLowerCase()]));
 }
 
+/// The `--name: rgba(r, g, b, a);` tokens of that block: washes laid over a
+/// background.
+function washes(selector) {
+  const start = css.indexOf(`\n${selector} {`);
+  const body = css.slice(start, css.indexOf('\n}', start));
+  const found = [...body.matchAll(/--([a-z0-9-]+):\s*rgba\((\d+), (\d+), (\d+), ([\d.]+)\)\s*;/gi)];
+  return Object.fromEntries(found.map(([, name, ...channels]) => [name, channels.map(Number)]));
+}
+
+/// The colour seen where a wash lies over an opaque background.
+function over([r, g, b, alpha], background) {
+  const under = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
+  const mixed = [r, g, b].map((c, i) => Math.round(c * alpha + under[i] * (1 - alpha)));
+  return `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
 /// Relative luminance, as WCAG 2 defines it.
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -33,9 +49,13 @@ function contrast(a, b) {
 
 const light = tokens(':root');
 const themes = [
-  ['light', light],
+  ['light', light, washes(':root')],
   // The dark block overrides colours only; anything it leaves out is shared.
-  ['dark', { ...light, ...tokens(":root[data-theme='dark']") }],
+  [
+    'dark',
+    { ...light, ...tokens(":root[data-theme='dark']") },
+    { ...washes(':root'), ...washes(":root[data-theme='dark']") },
+  ],
 ];
 
 /// Fail with every pair below `minimum`, not just the first.
@@ -55,7 +75,7 @@ const TEXT = ['text', 'text-muted', 'text-faint', 'accent', 'danger'];
 const BACKGROUNDS = ['bg', 'bg-canvas', 'bg-sidebar', 'surface'];
 const every = (fgs, bgs) => fgs.flatMap((fg) => bgs.map((bg) => [fg, bg]));
 
-for (const [name, palette] of themes) {
+for (const [name, palette, wash] of themes) {
   describe(`the ${name} theme`, () => {
     it('keeps text, muted and faint text, links and danger text at 4.5:1 on every background', () => {
       assertAll(palette, every(TEXT, BACKGROUNDS), 4.5);
@@ -77,6 +97,35 @@ for (const [name, palette] of themes) {
         ],
         4.5,
       );
+    });
+
+    it('keeps text readable on rows and buttons that are hovered or selected', () => {
+      const seen = { ...palette };
+      const pairs = [];
+      for (const strength of ['hover', 'hover-strong']) {
+        for (const background of BACKGROUNDS) {
+          const mixed = `${strength}-over-${background}`;
+          seen[mixed] = over(wash[strength], palette[background]);
+          // Everything drawn on them turns to --text or --text-muted, but for
+          // the search palette's marked words and the menu's Delete.
+          for (const fg of ['text', 'text-muted']) pairs.push([fg, mixed]);
+        }
+      }
+      pairs.push(['accent', 'hover-strong-over-surface'], ['danger', 'danger-soft']);
+      pairs.push(['text-faint', 'hover-over-bg-sidebar']); // "⌘K" on Search
+      assertAll(seen, pairs, 4.5);
+    });
+
+    it('draws the graph lines, the only sign of what follows what, at 3:1', () => {
+      assertAll(palette, [['edge', 'bg-canvas']], 3);
+    });
+
+    it('shows whether Ollama is connected at 3:1', () => {
+      assertAll(palette, [['ok', 'bg-sidebar'], ['danger', 'bg-sidebar']], 3);
+    });
+
+    it('keeps tags readable', () => {
+      assertAll(palette, [['accent', 'accent-soft']], 4.5);
     });
 
     it('keeps every syntax colour in code blocks at 4.5:1 on the code background', () => {

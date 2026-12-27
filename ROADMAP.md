@@ -102,7 +102,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 - ✅ Graph pane: active path highlighted, auto-pan to the current node, **Fit**, **Tidy** auto-layout, collapse / expand a subtree.
 - ✅ Settings and Models become full pages; toasts replace the status line; Ollama connection indicator.
 - ✅ Web search defaults to **off** (principle 1), remembered per conversation.
-- 📋 Keyboard and accessibility: keyboard navigation between nodes, visible focus states, a shortcut cheat-sheet, screen-reader labels for canvas nodes and streaming regions, and a contrast audit of both themes.
+- ✅ Keyboard and accessibility: keyboard navigation between nodes, visible focus states, a shortcut cheat-sheet, screen-reader labels for canvas nodes and streaming regions, and a contrast audit of both themes.
 
 ### Epic: Organising conversations
 **Outcome:** you can find any conversation, and any answer inside one, in seconds.

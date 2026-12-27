@@ -10,6 +10,7 @@ import './pages.js';
 import './pane.js';
 import './search.js';
 import './settings.js';
+import './shortcuts.js';
 import { boot } from './storage.js';
 import './transcript.js';
 

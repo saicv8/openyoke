@@ -211,6 +211,10 @@ on; the graph beside it shows the whole tree, with that node highlighted.
   over the chat instead; open it from the button at the top right of the chat.
 - **Delete:** remove the node you're on and everything after it with the trash icon
   in the graph pane's toolbar.
+- **From the keyboard:** press **⌘J** (**Ctrl+J**) to jump to the graph and back, then use the
+  arrow keys to move around it, **Enter** to ask at the end of the branch, **B** to branch
+  from that card, **Space** to fold, and **Delete** to delete. Press **⌘/** (**Ctrl+/**), or
+  **?** outside a text box, for every shortcut.
 - **Search everything:** press **⌘K** (**Ctrl+K** on Windows and Linux) to search every
   title, question and answer. Opening a result takes you to that exact spot in its graph.
 - **Find your way back:** the sidebar lists conversations by when you last used them
@@ -286,9 +290,8 @@ Milestones, epics and what we've explicitly ruled out live in
 **[ROADMAP.md](ROADMAP.md)**; the principles behind those calls are in
 **[VISION.md](VISION.md)**.
 
-Up next in **v0.2.0 — "A graph you can live in"**: navigate large trees
-(collapse, tidy layout, in-conversation search), and full keyboard/accessibility
-support.
+Up next in **v0.3.0 — "Think, see, show"**: models' reasoning, attachments and
+images, and artifacts beside the chat.
 
 ## Contributing
 
