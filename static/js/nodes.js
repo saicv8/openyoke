@@ -5,9 +5,11 @@ import { Channel, invoke } from './api.js';
 import {
   createConversation,
   pruneNodes,
+  renamingConversation,
   renderConversationList,
   syncConversation,
   titleFrom,
+  touchConversation,
 } from './conversations.js';
 import { clearPrompt, syncSend } from './composer.js';
 import { confirmDialog, confirmOpen } from './dialogs.js';
@@ -21,6 +23,7 @@ import {
   setCardAnswer,
   syncFolds,
 } from './graph.js';
+import { menuOpen } from './menu.js';
 import { currentPage } from './pages.js';
 import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
@@ -178,6 +181,7 @@ async function send({
         // The question is on its node now, whatever happens to the answer.
         if (typed) clearPrompt(question);
         if (fromComposer && conversationId === state.currentConversationId) askedWith(model);
+        touchConversation(conversationId);
         showNode(conversationId, event.node);
         if (conversationId === state.currentConversationId) selectNode(nodeId);
         // Stop was pressed before the backend had registered the generation.
@@ -344,6 +348,7 @@ async function deleteSelectedNode() {
   try {
     const result = await invoke('delete_node', { conversationId: convId, nodeId: state.activeLeaf });
     pruneNodes(convId, result.removedIds);
+    touchConversation(convId);
     if (convId === state.currentConversationId) {
       state.activeLeaf = null;
       renderGraph();
@@ -365,12 +370,14 @@ nodeForm.addEventListener('submit', (event) => {
   if (state.generating) stopGenerating(); // the button reads Stop meanwhile
   else askNext(nodePrompt.value);
 });
-// Esc stops an answer, unless a dialog, another page or the model picker is
-// open: then Esc closes that (pages.js, picker.js). Listening on window
+// Esc stops an answer, unless a dialog, another page, the model picker, a
+// conversation's menu or its title field is open: then Esc closes that
+// (pages.js, picker.js, menu.js, conversations.js). Listening on window
 // in the capture phase runs this first, while the dialog is still there to see.
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !state.generating) return;
   if (confirmOpen() || currentPage() !== 'chat' || pickerOpen()) return;
+  if (menuOpen() || renamingConversation()) return;
   event.preventDefault();
   stopGenerating();
 }, true);

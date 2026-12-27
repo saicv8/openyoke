@@ -210,8 +210,11 @@ on; the graph beside it shows the whole tree, with that node highlighted.
   window (again to put it back), and **✕** to hide it. In a narrow window it slides
   over the chat instead; open it from the button at the top right of the chat.
 - **Delete:** remove the node you're on and everything after it with the trash icon
-  in the graph pane's toolbar; delete a whole conversation by hovering it in the
-  sidebar and clicking its trash icon.
+  in the graph pane's toolbar.
+- **Find your way back:** the sidebar lists conversations by when you last used them
+  (Today, Yesterday, and so on), with starred ones at the top. Hover one and click
+  **⋯** to star, rename or delete it. A title you type is never replaced by an
+  automatic one.
 
 ### 5. Web search (off until you turn it on)
 
