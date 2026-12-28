@@ -53,7 +53,7 @@ Since v0.1.0:
 
 ---
 
-## Now — v0.2.0 · "A chat you can live in, a graph you can see"
+## Shipped — v0.2.0 · "A chat you can live in, a graph you can see"
 
 The Claude-style shell, on top of foundations that make every later feature cheap.
 
@@ -71,7 +71,6 @@ The Claude-style shell, on top of foundations that make every later feature chea
 
 - ✅ Typed Rust structs for conversations and nodes (timestamps, starred, project, model, active path; node parts, status, usage, citations).
 - ✅ One JSON file per conversation plus a rebuildable index.
-- 📋 Attachments stored by content hash.
 - ✅ One-time v1 → v2 migration with a backup; a corrupt file aborts and is never overwritten.
 - ✅ Nodes are saved as they stream, so quitting mid-answer keeps the partial reply.
 - ✅ Keep web-search sources on the node, so they can be shown as citations.
@@ -117,7 +116,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 
 ---
 
-## Next — v0.3.0 · "Think, see, show"
+## Now — v0.3.0 · "Think, see, show"
 
 ### Epic: Thinking and reasoning
 **Outcome:** you can watch a model think, then fold it away.
@@ -149,7 +148,7 @@ The Claude-style shell, on top of foundations that make every later feature chea
 
 ---
 
-## Later — v0.4.0 · "Your knowledge, your tools"
+## Next — v0.4.0 · "Your knowledge, your tools"
 
 ### Epic: Projects
 **Outcome:** group conversations around a topic with shared instructions and knowledge files — retrieved locally when they don't fit.

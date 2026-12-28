@@ -357,6 +357,39 @@ mod tests {
         assert!(!index.contains("nodes"), "the index holds metadata only");
     }
 
+    /// What storage v2 is for: a streaming reply saves the conversation every
+    /// 1.5 s, so a big one must read and write in a small part of that. Timed,
+    /// so not run by default, where a busy machine could fail it:
+    /// `cargo test --release thousand -- --ignored --nocapture`
+    #[test]
+    #[ignore = "timing: run with --release"]
+    fn a_thousand_node_conversation_saves_quickly() {
+        let (dir, store) = store();
+        let mut conversation = store.create("Big", 1).unwrap();
+        conversation.nodes = (1..=1000)
+            .map(|id| Node {
+                id,
+                parent_id: (id > 1).then_some(id / 2).filter(|&parent| parent > 0),
+                question: format!("Question {id}"),
+                answer: "A sentence of an answer, \"quoted\".\n".repeat(60),
+                ..Default::default()
+            })
+            .collect();
+        store.save(&mut conversation).unwrap();
+
+        let rounds = 20;
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            let mut back = store.get(conversation.meta.id).unwrap();
+            assert_eq!(back.nodes.len(), 1000);
+            store.save(&mut back).unwrap();
+        }
+        let each = started.elapsed() / rounds;
+        let size = fs::metadata(dir.0.join("conversations/1.json")).unwrap().len();
+        println!("1,000 nodes, {} KB: {each:?} to read and save", size / 1024);
+        assert!(each < std::time::Duration::from_millis(150), "took {each:?}");
+    }
+
     #[test]
     fn the_index_follows_metadata_changes() {
         let (_dir, store) = store();
