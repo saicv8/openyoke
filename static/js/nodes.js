@@ -13,7 +13,7 @@ import {
 } from './conversations.js';
 import { clearPrompt, syncSend } from './composer.js';
 import { confirmDialog, confirmOpen } from './dialogs.js';
-import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
+import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import {
   addNodeCard,
   drawEdge,
@@ -29,6 +29,7 @@ import { askedWith, pickerOpen } from './picker.js';
 import { baseUrl } from './settings.js';
 import { searchOpen } from './search.js';
 import { state } from './state.js';
+import { dismissToast, toast, toastError } from './toast.js';
 import { canRetryInPlace, renderPanel, selectNode } from './transcript.js';
 
 const nodeForm = document.getElementById('node-form');
@@ -77,7 +78,7 @@ function showNode(conversationId, node) {
 /// isn't registered yet; the `started` event asks again in that case.
 function cancel(generation) {
   invoke('cancel_generation', { generationId: generation.id }).catch((error) => {
-    statusDiv.textContent = `Could not stop: ${error}`;
+    toastError(`Could not stop: ${error}`);
   });
 }
 
@@ -87,22 +88,8 @@ function stopGenerating() {
   if (!running || running.stopping) return;
   running.stopping = true;
   nodeSend.disabled = true;
-  statusDiv.textContent = 'Stopping…';
+  toast('Stopping…', { kind: 'progress', key: 'answer' });
   cancel(running);
-}
-
-/// One line for the status bar about how a reply ended.
-function describe(node) {
-  switch (node.status?.kind) {
-    case 'truncated':
-      return `Reply cut off — ${node.status.reason}.`;
-    case 'stopped':
-      return 'Stopped.';
-    case 'failed':
-      return `Could not generate: ${node.status.error}`;
-    default:
-      return 'Done.';
-  }
 }
 
 /// Send a question to the backend and follow its answer as it streams. The
@@ -133,7 +120,7 @@ async function send({
   const generation = { id: crypto.randomUUID(), stopping: false };
   running = generation;
   setGenerating(true);
-  statusDiv.textContent = options.webSearch ? 'Searching the web…' : 'Generating…';
+  if (options.webSearch) toast('Searching the web…', { kind: 'progress', key: 'answer' });
 
   let nodeId = retryOf;
   let answer = '';
@@ -191,6 +178,7 @@ async function send({
         if (generation.stopping) cancel(generation);
         break;
       case 'textDelta':
+        if (!answer && !generation.stopping) dismissToast('answer'); // the search is over
         answer += event.text;
         if (!repaintQueued) {
           repaintQueued = true;
@@ -224,7 +212,9 @@ async function send({
       channel,
     });
     settle(node);
-    statusDiv.textContent = describe(node);
+    // The chat says how it ended, for anyone looking at it.
+    const away = conversationId !== state.currentConversationId || currentPage() !== 'chat';
+    if (away && node.status?.kind === 'failed') toastError(`Could not generate: ${node.status.error}`);
 
     if (wasEmpty) {
       // An automatic title: the backend keeps a title the user chose instead.
@@ -238,7 +228,7 @@ async function send({
     // Not waited for: the next question can be asked meanwhile.
     if (onlyQuestion && node.status.kind === 'complete') nameConversation(conversationId);
   } catch (error) {
-    statusDiv.textContent = `Could not generate: ${error}`;
+    toastError(`Could not generate: ${error}`);
     // Refused before anything was saved: nothing changed, and a new question
     // stays in the box to try again. Saved, but its answer couldn't be: say
     // so on the node.
@@ -246,6 +236,7 @@ async function send({
     if (shown) settle({ ...shown, answer, status: { kind: 'failed', error: String(error) } });
   } finally {
     running = null;
+    dismissToast('answer');
     setGenerating(false);
   }
 }
@@ -378,9 +369,8 @@ async function deleteSelectedNode() {
       if (next == null && state.nodeIndex.size > 0) next = Math.max(...state.nodeIndex.keys());
       selectNode(next);
     }
-    statusDiv.textContent = `Deleted ${result.removedIds.length} node(s).`;
   } catch (error) {
-    statusDiv.textContent = `Could not delete node: ${error}`;
+    toastError(`Could not delete node: ${error}`);
   }
 }
 

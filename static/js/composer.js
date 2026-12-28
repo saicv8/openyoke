@@ -5,6 +5,7 @@
 // will start a new branch beside follow-ups that are already there.
 import { invoke } from './api.js';
 import { nodePrompt } from './dom.js';
+import { STARTERS, withStarter } from './starters.js';
 import { state } from './state.js';
 import { childrenOf, turnNumber } from './tree.js';
 
@@ -54,6 +55,26 @@ nodePrompt.addEventListener('keydown', (event) => {
   // Enter while typing the next question can't cut one off.
   if (!state.generating && nodePrompt.value.trim()) nodeForm.requestSubmit();
 });
+
+// --- A new chat's suggestions ------------------------------------------------
+
+// Each starts a question for the user to finish: nothing is sent.
+document.getElementById('starters').append(
+  ...STARTERS.map(({ label, text }) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'starter';
+    chip.textContent = label;
+    chip.addEventListener('click', () => {
+      nodePrompt.value = withStarter(nodePrompt.value, text);
+      autosize();
+      syncSend();
+      nodePrompt.focus();
+      nodePrompt.setSelectionRange(nodePrompt.value.length, nodePrompt.value.length);
+    });
+    return chip;
+  }),
+);
 
 // --- Web search -------------------------------------------------------------
 

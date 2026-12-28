@@ -1,10 +1,9 @@
 // The storage gate (a folder is required before anything else loads) and boot.
 import { invoke } from './api.js';
 import { loadConversations } from './conversations.js';
-import { statusDiv } from './dom.js';
 import { fetchModels } from './models.js';
 import { loadSettings } from './settings.js';
-import { state } from './state.js';
+import { toast, toastError } from './toast.js';
 
 // --- Settings → Storage -----------------------------------------------------
 const storagePathInput = document.getElementById('storage-path');
@@ -52,7 +51,7 @@ export async function boot() {
   try {
     status = await invoke('get_storage_status');
   } catch (error) {
-    statusDiv.textContent = `Storage check failed: ${error}`;
+    toastError(`Storage check failed: ${error}`);
     return;
   }
   if (!status.configured || !status.valid) {
@@ -60,7 +59,8 @@ export async function boot() {
     return;
   }
   storagePathInput.value = status.path;
-  state.storageNotice = status.notice || '';
+  // E.g. that a folder from an older version was upgraded.
+  if (status.notice) toast(status.notice, { kind: 'notice', key: 'storage' });
   await loadEverything();
 }
 
@@ -68,12 +68,6 @@ async function loadEverything() {
   await loadSettings();
   await fetchModels();
   await loadConversations();
-  // The steps above each overwrite the status line, so anything the user must
-  // see once (a finished upgrade, the saved model going missing) is said last:
-  // it matters more than "Conversation N created."
-  const notes = [state.storageNotice, state.modelWarning].filter(Boolean);
-  if (notes.length) statusDiv.textContent = notes.join(' ');
-  state.storageNotice = '';
 }
 
 storageSaveButton.addEventListener('click', saveStorageDir);

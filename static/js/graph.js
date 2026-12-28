@@ -1,9 +1,10 @@
 // The graph canvas: cards, curved edges, pan/zoom, dragging nodes, the
 // active path, folding subtrees away, and Tidy.
 import { invoke } from './api.js';
-import { nodePrompt, statusDiv } from './dom.js';
+import { nodePrompt } from './dom.js';
 import { state } from './state.js';
 import { tidyLayout } from './tidy.js';
+import { toastError } from './toast.js';
 import { selectNode, startNewThread } from './transcript.js';
 import { childMap, foldedAbove, hiddenIds, pathTo } from './tree.js';
 import { PROVIDERS, splitModel, truncate } from './util.js';
@@ -298,7 +299,7 @@ function saveLayout(changes, undo) {
   const conversationId = state.currentConversationId;
   invoke('update_layout', { conversationId, nodes: changes }).catch((error) => {
     if (conversationId === state.currentConversationId) undo();
-    statusDiv.textContent = `Could not save the graph: ${error}`;
+    toastError(`Could not save the graph: ${error}`);
   });
 }
 
@@ -575,7 +576,7 @@ function onWindowMouseUp() {
           }
           redrawEdgesFor(id);
         }
-        statusDiv.textContent = `Could not save position: ${error}`;
+        toastError(`Could not save position: ${error}`);
       });
     } else if (!wasMoved) {
       selectNode(id);

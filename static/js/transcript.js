@@ -2,16 +2,36 @@
 import { renderAnswer } from './answer.js';
 import { invoke } from './api.js';
 import { renderComposer } from './composer.js';
-import { newThreadButton, nodeDelete, nodePrompt, statusDiv, transcript } from './dom.js';
+import { newThreadButton, nodeDelete, nodePrompt, transcript } from './dom.js';
 import { followActiveNode } from './graph.js';
 import { icon } from './icons.js';
 import { SAFE_LINK_SCHEME } from './markdown.js';
 import { fillModelOptions } from './picker.js';
+import { greeting } from './starters.js';
 import { state } from './state.js';
+import { toastError } from './toast.js';
 import { descendLatest, siblingsOf } from './tree.js';
 import { PROVIDERS, splitModel } from './util.js';
 
 // --- The active node and its path ------------------------------------------
+
+const chatArea = document.getElementById('chat-area');
+
+/// What a conversation with nothing in it shows, over the centred composer.
+function welcome() {
+  const hero = document.createElement('div');
+  hero.className = 'welcome';
+  const logo = document.createElement('img');
+  logo.src = 'logo.png';
+  logo.alt = '';
+  logo.width = 56;
+  logo.height = 56;
+  const words = document.createElement('p');
+  words.className = 'welcome-words';
+  words.textContent = `${greeting(new Date().getHours())}. What's on your mind?`;
+  hero.append(logo, words);
+  return hero;
+}
 
 function displayPath(id) {
   const chain = [];
@@ -338,6 +358,13 @@ export function renderPanel(scroll = 'question') {
   // new thread, so it would be a no-op.
   newThreadButton.classList.toggle('hidden', state.activeLeaf == null);
 
+  const empty = state.nodeIndex.size === 0;
+  chatArea.classList.toggle('empty', empty);
+  if (empty) {
+    transcript.appendChild(welcome());
+    return;
+  }
+
   if (state.activeLeaf == null) {
     const hint = document.createElement('div');
     hint.className = 'panel-hint';
@@ -442,7 +469,7 @@ async function copy(button) {
     await invoke('copy_text', { text });
     showCopied(button);
   } catch (error) {
-    statusDiv.textContent = `Could not copy: ${error}`;
+    toastError(`Could not copy: ${error}`);
   }
 }
 
@@ -464,7 +491,7 @@ async function copyCode(button) {
   try {
     await invoke('copy_text', { text: code.textContent });
   } catch (error) {
-    statusDiv.textContent = `Could not copy: ${error}`;
+    toastError(`Could not copy: ${error}`);
     return;
   }
   const label = button.querySelector('.code-copy-label');

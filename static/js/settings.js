@@ -1,9 +1,9 @@
 // The Settings page and the settings it edits. Every field autosaves.
 import { getVersion, invoke } from './api.js';
-import { statusDiv } from './dom.js';
 import { fetchModels, renderCatalog } from './models.js';
 import { onPage } from './pages.js';
 import { state } from './state.js';
+import { toast, toastError } from './toast.js';
 
 const baseUrlInput = document.getElementById('base-url');
 const catalogUrlInput = document.getElementById('catalog-url');
@@ -66,7 +66,7 @@ export async function loadSettings() {
     generateTitlesSelect.value = settings.generate_titles === false ? 'off' : 'on';
     state.savedDefaultModel = settings.default_model || '';
   } catch (error) {
-    statusDiv.textContent = `Could not load settings: ${error}`;
+    toastError(`Could not load settings: ${error}`);
   }
 }
 
@@ -96,12 +96,12 @@ async function persistSettings({ reloadModels = false, reloadCatalog = false } =
         generate_titles: generateTitlesSelect.value === 'on',
       },
     });
-    statusDiv.textContent = 'Settings saved.';
+    toast('Settings saved.', { key: 'settings' });
     // Only re-query providers when a field that changes their result moved.
     if (reloadModels) await fetchModels();
     if (reloadCatalog) await renderCatalog();
   } catch (error) {
-    statusDiv.textContent = `Could not save settings: ${error}`;
+    toastError(`Could not save settings: ${error}`);
   }
 }
 
