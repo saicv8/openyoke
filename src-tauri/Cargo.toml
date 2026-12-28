@@ -1,6 +1,6 @@
 [package]
 name = "openyoke"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "A private, local-first desktop app for chatting with open-source AI models via Ollama, with branching conversations shown as an interactive graph."
 license = "MIT"
