@@ -11,6 +11,7 @@ import {
   descendLatest,
   foldedAbove,
   hiddenIds,
+  neighbour,
   pathTo,
   siblingsOf,
   turnNumber,
@@ -189,4 +190,33 @@ test('the folds above a node are what to open to show it, nearest first', () => 
   nodes.get(2).collapsed = true;
   nodes.get(4).collapsed = true; // its own fold doesn't hide it
   assert.deepEqual(foldedAbove(nodes, 4), [2, 1]);
+});
+
+test('the arrow keys go up to the parent and down to the latest follow-up', () => {
+  const nodes = conversation();
+  assert.equal(neighbour(nodes, 4, 'up'), 2);
+  assert.equal(neighbour(nodes, 1, 'up'), null);
+  assert.equal(neighbour(nodes, 1, 'down'), 3);
+  assert.equal(neighbour(nodes, 4, 'down'), null);
+  assert.equal(neighbour(nodes, 99, 'down'), null);
+});
+
+test('the arrow keys go along a row by position, across branches and threads', () => {
+  const nodes = conversation();
+  // Threads side by side, and node 3 dragged to the left of node 2.
+  [[1, 0], [2, 100], [3, -50], [4, 100], [5, 400]].forEach(([id, x]) => (nodes.get(id).x = x));
+  assert.equal(neighbour(nodes, 2, 'left'), 3);
+  assert.equal(neighbour(nodes, 3, 'left'), null);
+  assert.equal(neighbour(nodes, 1, 'right'), 5);
+  assert.equal(neighbour(nodes, 4, 'right'), null);
+});
+
+test('the arrow keys skip cards that are folded away, except going down', () => {
+  const nodes = conversation();
+  nodes.set(6, { id: 6, parentId: 5, x: 400 });
+  nodes.get(2).x = 0;
+  nodes.get(3).x = 100;
+  nodes.get(5).collapsed = true;
+  assert.equal(neighbour(nodes, 3, 'right'), null);
+  assert.equal(neighbour(nodes, 5, 'down'), 6);
 });

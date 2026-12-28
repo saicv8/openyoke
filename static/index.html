@@ -86,6 +86,8 @@
                 </svg>
                 Settings
               </button>
+              <button id="open-shortcuts" class="head-button" type="button"
+                title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" aria-haspopup="dialog">?</button>
             </div>
           </div>
         </div>
@@ -121,7 +123,10 @@
                 </svg>
               </button>
             </header>
-            <div id="panel-transcript" class="chat-scroll"></div>
+            <div id="panel-transcript" class="chat-scroll" tabindex="0" role="region"
+              aria-label="Conversation"></div>
+            <!-- An answer, read out paragraph by paragraph (js/announce.js). -->
+            <div id="answer-live" class="sr-only" role="log" aria-live="polite"></div>
             <!-- The composer card. Enter sends, Shift+Enter is a new line
                  (js/composer.js); Send becomes Stop while an answer is written. -->
             <form id="node-form" class="composer">
@@ -227,8 +232,8 @@
               </span>
             </header>
             <div id="graph-viewport">
-              <div id="graph-world">
-                <svg id="graph-edges" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="graph-world" role="tree" aria-label="Conversation graph">
+                <svg id="graph-edges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>
                 <!-- .gnode cards are appended here by js/graph.js -->
               </div>
               <!-- Over the canvas: the pane's header has no room left at its narrowest. -->
@@ -430,8 +435,8 @@
 
     <!-- Required storage-location gate. Shown until a valid folder is chosen. -->
     <div id="storage-modal" class="modal-overlay hidden">
-      <div class="modal">
-        <h2>Choose where to save your data</h2>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="storage-title">
+        <h2 id="storage-title">Choose where to save your data</h2>
         <p>
           OpenYoke stores your conversations and settings in a folder you choose,
           so they survive restarts. Choose a folder, or type its full path.
@@ -441,7 +446,7 @@
             aria-label="Storage folder" />
           <button id="storage-browse" class="secondary" type="button">Choose…</button>
         </div>
-        <div id="storage-error" class="modal-error"></div>
+        <div id="storage-error" class="modal-error" role="alert"></div>
         <div class="modal-actions">
           <button id="storage-save" class="primary">Save &amp; continue</button>
         </div>
@@ -461,9 +466,22 @@
       </div>
     </div>
 
+    <!-- Keyboard shortcuts, filled in by js/shortcuts.js. -->
+    <div id="shortcuts-modal" class="modal-overlay hidden">
+      <div class="modal shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <div id="shortcuts-list" class="shortcuts-list" tabindex="0" role="group"
+          aria-labelledby="shortcuts-title"></div>
+        <div class="modal-actions">
+          <button id="shortcuts-close" class="secondary" type="button">Close</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Reusable confirmation dialog -->
     <div id="confirm-modal" class="modal-overlay hidden">
-      <div class="modal">
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"
+        aria-describedby="confirm-message">
         <h2 id="confirm-title">Are you sure?</h2>
         <p id="confirm-message"></p>
         <div class="modal-actions">
