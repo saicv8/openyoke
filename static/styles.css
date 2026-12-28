@@ -327,6 +327,12 @@ body {
   color: var(--accent);
 }
 
+.nav-keys {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+}
 .nav-soon {
   margin-left: auto;
   font-size: var(--fs-xs);
@@ -2605,4 +2611,87 @@ progress::-webkit-progress-value {
     flex-direction: row;
     flex-wrap: wrap;
   }
+}
+
+/* --- Search palette (js/search.js) ---------------------------------------- */
+
+/* Near the top rather than centred, so it doesn't jump as results arrive. */
+.palette-overlay {
+  align-items: flex-start;
+  padding-top: min(14vh, 120px);
+}
+.palette {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100% - 2 * var(--space-5)));
+  max-height: min(560px, 74vh);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.palette-input {
+  flex-shrink: 0;
+  padding: var(--space-4);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--fs-lg);
+}
+/* It always has the focus while the palette is open; its caret says so. */
+.palette-input:focus {
+  box-shadow: none;
+}
+.palette-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+.palette-results:empty {
+  display: none;
+}
+.palette-hit {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.palette-hit.active {
+  background: var(--hover-strong);
+}
+.palette-title,
+.palette-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-title {
+  font-size: var(--fs-base);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.palette-snippet {
+  display: -webkit-box;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.palette mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+.palette-note {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.palette-note:empty {
+  display: none;
 }

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod find;
 mod generation;
 mod links;
 mod migrate;
@@ -264,6 +265,22 @@ fn list_conversations(app: AppHandle, write_lock: State<'_, WriteLock>) -> Resul
     // Listing can rebuild and rewrite the index, so it takes the lock too.
     let _guard = lock(&write_lock)?;
     open_store(&app)?.list()
+}
+
+/// Find `query` in every conversation's title, questions and answers (see
+/// `find.rs`). It takes no lock: files are replaced whole, so a read never
+/// sees half a write, and a long scan can't hold up an answer being saved.
+#[tauri::command]
+async fn search_conversations(app: AppHandle, query: String) -> Result<Vec<find::Hit>, String> {
+    let Some(query) = find::Query::new(&query) else {
+        return Ok(Vec::new());
+    };
+    // It reads files, so not on a runtime thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(find::search(open_store(&app)?.read_all()?, &query))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A conversation and its nodes. Nodes a quit left half-written are marked
@@ -783,6 +800,7 @@ fn main() {
             patch_settings,
             list_conversations,
             get_conversation,
+            search_conversations,
             create_conversation,
             update_conversation,
             send_message,

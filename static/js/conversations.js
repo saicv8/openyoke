@@ -296,7 +296,8 @@ export function titleFrom(question) {
 let openRequest = 0;
 
 /// Show a conversation. Its nodes are fetched unless the caller already has
-/// them (a conversation that was just created).
+/// them (a conversation that was just created). Returns whether it's on screen:
+/// not if it couldn't be read, or another was opened meanwhile.
 export async function openConversation(id, loaded = null) {
   const request = ++openRequest;
   let conversation = loaded;
@@ -306,10 +307,10 @@ export async function openConversation(id, loaded = null) {
     } catch (error) {
       // Leave the conversation that's on screen where it is.
       if (request === openRequest) statusDiv.textContent = `Could not open conversation: ${error}`;
-      return;
+      return false;
     }
   }
-  if (request !== openRequest) return; // another conversation was opened meanwhile
+  if (request !== openRequest) return false; // another conversation was opened meanwhile
 
   state.currentConversationId = id;
   state.nodeIndex = new Map();
@@ -323,6 +324,7 @@ export async function openConversation(id, loaded = null) {
   fitViewport();
   renderPanel();
   renderConversationList(); // the active highlight already shows what's selected
+  return true;
 }
 
 /// Drop deleted nodes from the open conversation. Another conversation's nodes
