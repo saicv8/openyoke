@@ -127,6 +127,8 @@ async function send({
   // to a retry: the backend makes this the conversation's model.
   const fromComposer = retryOf == null && (siblingOf == null || question.trim() !== '');
   const wasEmpty = typed && state.nodeIndex.size === 0;
+  // The conversation's only question, asked for the first time or again.
+  const onlyQuestion = wasEmpty || (retryOf != null && state.nodeIndex.size === 1);
   const generation = { id: crypto.randomUUID(), stopping: false };
   running = generation;
   setGenerating(true);
@@ -232,6 +234,8 @@ async function send({
       syncConversation(renamed);
       renderConversationList();
     }
+    // Not waited for: the next question can be asked meanwhile.
+    if (onlyQuestion && node.status.kind === 'complete') nameConversation(conversationId);
   } catch (error) {
     statusDiv.textContent = `Could not generate: ${error}`;
     // Refused before anything was saved: nothing changed, and a new question
@@ -242,6 +246,20 @@ async function send({
   } finally {
     running = null;
     setGenerating(false);
+  }
+}
+
+/// Have the chat's model title the conversation. The start of the question
+/// stays as its title if titles are turned off or the model can't, and a
+/// title the user typed is never replaced: the backend sees to all three.
+async function nameConversation(conversationId) {
+  try {
+    const meta = await invoke('generate_title', { baseUrl: baseUrl(), conversationId });
+    if (!meta || !state.conversations.some((c) => c.id === conversationId)) return;
+    syncConversation(meta);
+    renderConversationList();
+  } catch {
+    // It has a title already; not worth interrupting anyone for.
   }
 }
 

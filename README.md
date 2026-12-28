@@ -213,8 +213,9 @@ on; the graph beside it shows the whole tree, with that node highlighted.
   in the graph pane's toolbar.
 - **Find your way back:** the sidebar lists conversations by when you last used them
   (Today, Yesterday, and so on), with starred ones at the top. Hover one and click
-  **⋯** to star, rename or delete it. A title you type is never replaced by an
-  automatic one.
+  **⋯** to star, rename or delete it. A new conversation is titled by the model that
+  answered its first question (turn this off in **Settings → General**); a title you
+  type is never replaced.
 
 ### 5. Web search (off until you turn it on)
 

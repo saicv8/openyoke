@@ -224,7 +224,10 @@ async function finishRename(save, refocus) {
   try {
     // From the user, so an automatic title never replaces it.
     const patch = { title, titleSource: 'user' };
-    syncConversation(await invoke('update_conversation', { conversationId: id, patch }));
+    const meta = await invoke('update_conversation', { conversationId: id, patch });
+    syncConversation(meta);
+    // An automatic title can land just before this one is saved.
+    if (rowPart(id, '.conversation-open')?.textContent !== meta.title) renderConversationList();
   } catch (error) {
     const meta = state.conversations.find((c) => c.id === id);
     if (meta) meta.title = old;
