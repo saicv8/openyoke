@@ -509,6 +509,13 @@ textarea:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
+/* The border is their ring. This has to outrank the :focus-visible rule above,
+   which the plain `outline: none` on them doesn't. */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
 
 input[readonly] {
   color: var(--text-muted);
