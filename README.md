@@ -45,18 +45,41 @@ Most local-LLM tools give you a plain chat box. OpenYoke gives you a **thinking 
 - 🔌 **Local *and* cloud — your choice.** Run open models locally with Ollama, or bring your own API key for **Anthropic (Claude)**, **OpenAI (and any OpenAI-compatible API — OpenRouter, Groq, etc.)**, and **Google Gemini**. Pick any model per question, all in the same branching UI. Keys are stored locally and sent only to the provider.
 - 🌐 **Web search for *any* model.** Toggle it on and OpenYoke searches the web itself and feeds cited results into the prompt — so even a local, offline-trained model can answer with current information. No search API key required.
 
+## A look around
+
+| Search everything with ⌘K | See where a question goes before you send it |
+|---|---|
+| <img src="docs/screenshot-search.png" alt="The search palette showing three matches for concurrency across two conversations"> | <img src="docs/screenshot-picker.png" alt="The model picker, with Ollama models marked Local and Anthropic models marked Cloud"> |
+| **Start a new chat** | **Light theme** |
+| <img src="docs/screenshot-new.png" alt="A new chat with a greeting, the question box and four suggestions"> | <img src="docs/screenshot-light.png" alt="A conversation and its graph in the light theme"> |
+
 ## How branching works
 
-A conversation is a **tree**. Each node holds one interaction — your question and the model's answer.
+A conversation is a **tree**. Each card in the graph is one turn: your question and the model's answer.
 
-```
-            ┌─ "Which frontend framework?" ─┐
-"Build a    │                               ├─ "How do I deploy React?"
- web app?" ─┤                               └─ "Compare React vs Svelte"
-            └─ "What about the backend?" ──── "Show me an Express example"
-```
+### The model reads one path, not the whole tree
 
-Ask a follow-up to extend a branch; branch again from any node to explore an alternative. When the model answers at a node, it sees **only the path from the root to that node** — so your alternate branches stay independent. This isolation is enforced in the Rust backend, not just the UI.
+When you ask something, the model gets the turns from the first question down to the card you're on, and nothing from the other branches. That's the path lit in the graph, and it's also what the chat shows.
+
+<p align="center">
+  <img src="docs/branching-context.svg" alt="A conversation tree. The path from the first question, through Python, to Django or FastAPI is lit, and only those three turns are sent to the model. The two turns on the Go branch are not sent." width="820">
+</p>
+
+This isolation is enforced in the Rust backend, not just the UI.
+
+### Three ways to grow it
+
+<p align="center">
+  <img src="docs/branching-ways.svg" alt="Follow up adds a card under the last one. Branch adds a second card under an earlier one. Retry or edit adds a new version beside the original." width="820">
+</p>
+
+### One conversation, two directions
+
+Click a card and the chat switches to its branch. Here the same first question leads to Python on one side and Go on the other:
+
+| On the Python branch | On the Go branch |
+|---|---|
+| <img src="docs/branch-python.png" alt="The Python branch is lit in the graph, and the chat shows the question about Django or FastAPI"> | <img src="docs/branch-go.png" alt="The Go branch is lit in the graph, and the chat shows the question about how Go handles many requests"> |
 
 ## Getting started
 
